@@ -1,6 +1,7 @@
 // Game logic + rendering. Everything is time-based in "frames" (dt = 1 at 60 fps) so 120 Hz screens stay silky.
 import { computeLayout } from './layout.js';
 import { ROSTER, BY_ID, OPENING, prepare, pixelSprite, isFailed, loadImage, resetFailed } from './poke.js';
+import { loadClip, playClip, clipReady } from './clips.js';
 import { FX, drawSpr, sprW, sprH } from './fx.js';
 import { drawText, measure } from './text.js';
 import { drawBackground, drawFrame, drawCard, drawSlotHint, drawButton, drawStarMeter, SPR } from './art.js';
@@ -182,6 +183,7 @@ export class Game {
   }
 
   startRound(r) {
+    loadClip(String(r.ans)); loadClip('wrong');
     const up = r.n > this.n && this.started && this.round > 0;
     if (r.n !== this.n || !this.L || this.L.n !== r.n) { this.n = r.n; this.L = computeLayout(this.W, this.H, r.n); }
     const L = this.L;
@@ -223,12 +225,16 @@ export class Game {
   }
   // speech is queued and spoken from inside the next user gesture (iOS only allows speak() there);
   // if no gesture comes within ~1 s it is spoken anyway (fine on desktop/Android, best effort on iOS)
-  queueSpeech(text, onend) {
-    this.pendingSay = { text, onend, at: performance.now() };
+  queueSpeech(text, onend, clip) {
+    this.pendingSay = { text, onend, clip, at: performance.now() };
+    // recorded clip available -> play right away (Web Audio, no gesture needed once sound is unlocked)
+    if (clip && clipReady(clip) && playClip(clip, onend)) this.pendingSay = null;
   }
   flushSpeech(inGesture) {
     const p = this.pendingSay;
     if (!p) return;
+    if (p.clip && clipReady(p.clip) && playClip(p.clip, p.onend)) { this.pendingSay = null; return; }
+    if (p.clip && !inGesture && performance.now() - p.at < 600) return; // give a loading clip a moment
     if (!inGesture && performance.now() - p.at < (this.ptr.down ? 3000 : 1000)) return; // finger still down: wait for its touchend
     this.pendingSay = null;
     this.voice.sayNow(p.text, { onend: p.onend });
@@ -317,7 +323,7 @@ export class Game {
           this._repeatT = this.t;
           this.silHopV = -4.4; this.sfx('twinkle');
           this.fx.sparkles(ev.x, ev.y, 4, 14);
-          this.queueSpeech(BY_ID[this.ans].name);
+          this.queueSpeech(BY_ID[this.ans].name, null, String(this.ans));
         }
         return;
       }
@@ -354,7 +360,7 @@ export class Game {
         if (ev.t === 'cancel') return;
         // tap a parading Pokémon -> it hops and says its name; anywhere else starts
         const m = this.titleHit(ev.x, ev.y);
-        if (m) { m.hopV = -4.2; this.sfx('twinkle'); this.queueSpeech(BY_ID[m.id].name); return; }
+        if (m) { m.hopV = -4.2; this.sfx('twinkle'); loadClip(String(m.id)); this.queueSpeech(BY_ID[m.id].name, null, String(m.id)); return; }
         this.begin();
         return;
       }
@@ -407,7 +413,7 @@ export class Game {
     if (!dragged) { c.hopV = -2.5; }
     this.silShake = 1;
     this.sfx('nope');
-    if (!this.voice.busy) this.queueSpeech('不是我喔！');
+    if (!this.voice.busy) this.queueSpeech('不是我喔！', null, 'wrong');
     // after a miss, show the hint sooner
     this.idle = Math.max(this.idle, (this.firstEver && this.round === 0 ? HINT_FIRST : HINT_BOUNCE) - 240);
   }
@@ -415,7 +421,7 @@ export class Game {
   flyToFrame(c, dur) {
     const F = this.L.frame;
     clearTimeout(this._sayTo);
-    this.queueSpeech('是' + BY_ID[this.ans].name + '！', () => { if (this.rev) this.rev.voiceDone = true; });
+    this.queueSpeech('是' + BY_ID[this.ans].name + '！', () => { if (this.rev) this.rev.voiceDone = true; }, String(this.ans));
     const sec = Math.max(0, (this.rt - (this.readyT == null ? this.rt : this.readyT)) / 60);
     const sp = speedOf(sec);
     this.gain = { pts: Math.round(sp[1] * (1 + 0.5 * (this.n - 3))), label: sp[2], sec, fast: sp[1] >= 80 };

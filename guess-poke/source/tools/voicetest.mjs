@@ -3,7 +3,7 @@ import { readFileSync, existsSync } from 'fs';
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
 await ctx.addInitScript(() => {
-  window.__said = []; window.__inEvt = ''; for (const t of ['touchend','click','pointerup']) window.addEventListener(t, () => { window.__inEvt += t + ' '; setTimeout(() => (window.__inEvt = ''), 0); }, true);
+  window.__said = []; window.__played = 0; const _cbs = AudioContext.prototype.createBufferSource; AudioContext.prototype.createBufferSource = function () { const n = _cbs.call(this); const st = n.start.bind(n); n.start = (...a) => { if (n.buffer && n.buffer.duration > 0.6) window.__played++; return st(...a); }; return n; }; window.__inEvt = ''; for (const t of ['touchend','click','pointerup']) window.addEventListener(t, () => { window.__inEvt += t + ' '; setTimeout(() => (window.__inEvt = ''), 0); }, true);
   class U { constructor(t) { this.text = t; } }
   window.SpeechSynthesisUtterance = U;
   const ss = { speaking: false, pending: false, getVoices: () => [{ lang: 'zh-TW', name: 'Mei-Jia', localService: true }], addEventListener() {},
@@ -16,6 +16,8 @@ page.on('pageerror', (e) => console.log('ERR', e.message));
 const html = readFileSync('dist/index.html', 'utf8');
 await page.route('**/*', async (route) => {
   const u = route.request().url();
+  const vm = u.match(/game\.test\/voice\/(\w+)\.mp3/);
+  if (vm && existsSync(`voice/${vm[1]}.mp3`)) { console.log('clip', vm[1]); return route.fulfill({ body: readFileSync(`voice/${vm[1]}.mp3`), contentType: 'audio/mpeg' }); }
   if (u.startsWith('https://game.test/')) return route.fulfill({ body: html, contentType: 'text/html' });
   const m = u.match(/official-artwork\/(\d+)\.png/);
   if (m && existsSync(`.cache/art/${m[1]}.png`)) return route.fulfill({ body: readFileSync(`.cache/art/${m[1]}.png`), contentType: 'image/png', headers: { 'access-control-allow-origin': '*' } });
@@ -49,5 +51,5 @@ for (let r = 0; r < 4; r++) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForTimeout(3000);
 }
-console.log(JSON.stringify(await page.evaluate(() => window.__said)));
+console.log(JSON.stringify(await page.evaluate(() => [window.__said, window.__played])));
 await browser.close();
