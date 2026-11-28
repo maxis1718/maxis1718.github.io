@@ -192,6 +192,8 @@ export class Game {
     this.store.set('recent', JSON.stringify(this.recent));
     this.recentCards = [...r.ids, ...this.recentCards].slice(0, 10);
     this.levelUp = up ? { t: 0 } : null;
+    // later stages: the silhouette is mirrored left-right (cards stay normal) — 5 cards 50%, 6 cards 70%
+    this.flipX = r.n >= 6 ? (Math.random() < 0.7 ? -1 : 1) : r.n >= 5 ? (Math.random() < 0.5 ? -1 : 1) : 1;
     this.readyT = null; this.gain = null;
     if (up) { setTimeout(() => this.sfx('levelup'), 350); this.fx.confetti(L.W, 70); }
     this.cards = r.ids.map((id, i) => {
@@ -745,13 +747,19 @@ export class Game {
     drawSpr(ctx, sp, m.x + R((m.w - sprW(sp)) / 2), m.y + R((m.h - sprH(sp)) / 2) + p, 0);
   }
 
-  drawPokemon(ctx, id, cx, cy, N, k, mode, alpha = 1) {
+  drawPokemon(ctx, id, cx, cy, N, k, mode, alpha = 1, sx = 1) {
     const sp = pixelSprite(id, N);
     if (!sp) return false;
-    const src = mode === 'sil' ? sp.sil : sp.img;
-    const w = sp.w * k, h = sp.h * k;
+    const src = mode === 'sil' ? sp.sil : mode === 'rim' ? sp.rim : sp.img;
+    const w = src.width * k, h = src.height * k;
     ctx.globalAlpha = alpha;
-    ctx.drawImage(src, R(cx - w / 2), R(cy - h / 2), R(w), R(h));
+    if (sx === 1) ctx.drawImage(src, R(cx - w / 2), R(cy - h / 2), R(w), R(h));
+    else {
+      // horizontal flip (sx = -1) or mid-turn squash (|sx| < 1); integer centre keeps pixels crisp
+      ctx.save(); ctx.translate(R(cx), 0); ctx.scale(sx, 1);
+      ctx.drawImage(src, -R(w / 2), R(cy - h / 2), R(w), R(h));
+      ctx.restore();
+    }
     ctx.globalAlpha = 1;
     return sp;
   }
@@ -855,17 +863,15 @@ export class Game {
       const sp = pixelSprite(this.ans, L.Nb);
       if (sp && this.glow > 0.05) {
         ctx.globalAlpha = clamp(this.glow * (0.65 + 0.35 * Math.sin(t / 4)), 0, 1);
-        const w = sp.rim.width * L.bigK, h = sp.rim.height * L.bigK;
-        ctx.drawImage(sp.rim, R(F.cx + shake - w / 2), R(cy - h / 2), w, h);
-        ctx.globalAlpha = 1;
+        this.drawPokemon(ctx, this.ans, F.cx + shake, cy, L.Nb, L.bigK, 'rim', ctx.globalAlpha, this.flipX);
       }
-      this.drawPokemon(ctx, this.ans, F.cx + shake, cy, L.Nb, L.bigK, 'sil', a);
+      this.drawPokemon(ctx, this.ans, F.cx + shake, cy, L.Nb, L.bigK, 'sil', a, this.flipX);
     } else if (r || this.scene === 'out') {
       const rt = r ? r.t : 999;
       const pop = rt < 18 ? 1 + Math.sin((rt / 18) * Math.PI) * 0.16 : 1;
       let ox = 0, oa = 1;
       if (this.scene === 'out') { const k = clamp(this.outT / 20, 0, 1); ox = R(easeInOut(k) * (F.w * 0.7)); oa = 1 - k; }
-      this.drawPokemon(ctx, this.ans, F.cx + ox, cy, L.Nb, L.bigK * pop, 'img', oa);
+      this.drawPokemon(ctx, this.ans, F.cx + ox, cy, L.Nb, L.bigK * pop, 'img', oa, this.flipX);
       // white flash on snap
       if (this.fx.flash > 0) {
         ctx.globalAlpha = this.fx.flash * 0.85;
@@ -985,6 +991,7 @@ export class Game {
     let cy = c.y + R(c.hop);
     let alpha = c.alpha;
     let sk = 1; // pokemon scale (integer path at 1)
+    let fsx = 1;
     if (c.state === 'fly') {
       const k = clamp(c.fly.t / c.fly.dur, 0, 1);
       // the card dissolves while the Pokémon grows into the silhouette
@@ -993,6 +1000,7 @@ export class Game {
       alpha = 1 - k;
       const spS = pixelSprite(c.id, L.Ns), spB = pixelSprite(c.id, L.Nb);
       if (spS && spB) sk = lerp(1, (spB.w * L.bigK) / spS.w, easeOutCubic(k));
+      if (c.id === this.ans && this.flipX === -1) fsx = Math.cos(Math.PI * easeInOut(k)); // turns around to face the mirrored silhouette
     }
     ctx.globalAlpha = clamp(alpha, 0, 1);
     const face = drawCard(ctx, R(cx - w / 2), R(cy - h / 2), w, h, { lift, hl: c.hl, press: c.state === 'drag' ? 0 : c.press });
@@ -1000,7 +1008,7 @@ export class Game {
     const a = c.state === 'leave' || c.state === 'out' ? c.alpha : 1;
     const pcy = face && c.state !== 'fly' ? face.y + face.h / 2 : cy;
     const pcx = face && c.state !== 'fly' ? face.x + face.w / 2 : cx;
-    this.drawPokemon(ctx, c.id, pcx, pcy, L.Ns, sk, 'img', a);
+    this.drawPokemon(ctx, c.id, pcx, pcy, L.Ns, sk, 'img', a, fsx);
   }
 
   drawHandDemo(ctx, ph) {
