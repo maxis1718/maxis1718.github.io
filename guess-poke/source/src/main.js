@@ -3,6 +3,7 @@ import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { voiceAPI } from './voice.js';
 import { initClips } from './clips.js';
+import { initCry } from './cry.js';
 
 const store = {
   get(k) { try { return localStorage.getItem('guesspoke.' + k); } catch (e) { return null; } },
@@ -19,7 +20,7 @@ audio.setMuted(muted);
 voiceAPI.setEnabled(!muted);
 voiceAPI.setDuck((on) => { try { audio.duck(on); } catch (e) {} });
 
-initClips(audio);
+initClips(audio); initCry(audio);
 const game = new Game({ audio, voice: voiceAPI, store });
 
 let W = 0, H = 0, S = 1;

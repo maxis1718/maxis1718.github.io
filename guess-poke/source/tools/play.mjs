@@ -26,7 +26,7 @@ const html = readFileSync('dist/index.html', 'utf8');
 await page.route('**/*', async (route) => {
   const u = route.request().url();
   const vm = u.match(/game\.test\/voice\/(\w+)\.mp3/);
-  if (vm && existsSync(`voice/${vm[1]}.mp3`)) return route.fulfill({ body: readFileSync(`voice/${vm[1]}.mp3`), contentType: 'audio/mpeg' });
+  if (vm && existsSync(`../voice/${vm[1]}.mp3`)) return route.fulfill({ body: readFileSync(`../voice/${vm[1]}.mp3`), contentType: 'audio/mpeg' });
   if (u.startsWith('https://game.test/')) return route.fulfill({ body: html, contentType: 'text/html' });
   const m = u.match(/official-artwork\/(\d+)\.png/);
   if (m) {

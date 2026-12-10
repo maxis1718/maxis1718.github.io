@@ -18,7 +18,7 @@ for key, name in items:
     if only and key not in only: continue
     out = f'{out_dir}/{key}.mp3'
     if os.path.exists(out) and '--force' not in sys.argv: continue
-    text = '不是我喔！' if name is None else '是' + name + '！'
+    text = '不是我哟！' if name is None else '是' + name + '！'
     text = cc.convert(text).replace('Ｑ', 'Q').replace('喔', '哦')
     a = tts.generate(text, sid=0, speed=1.0)
     x = np.array(a.samples, dtype=np.float32)

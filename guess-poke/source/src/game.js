@@ -2,6 +2,8 @@
 import { computeLayout } from './layout.js';
 import { ROSTER, BY_ID, OPENING, prepare, pixelSprite, isFailed, loadImage, resetFailed } from './poke.js';
 import { loadClip, playClip, clipReady } from './clips.js';
+import { playCry } from './cry.js';
+import { drawTheme } from './theme.js';
 import { FX, drawSpr, sprW, sprH } from './fx.js';
 import { drawText, measure } from './text.js';
 import { drawBackground, drawFrame, drawCard, drawSlotHint, drawButton, drawStarMeter, SPR } from './art.js';
@@ -183,6 +185,7 @@ export class Game {
   }
 
   startRound(r) {
+    this.nameAfterCry = false;
     loadClip(String(r.ans)); loadClip('wrong');
     const up = r.n > this.n && this.started && this.round > 0;
     if (r.n !== this.n || !this.L || this.L.n !== r.n) { this.n = r.n; this.L = computeLayout(this.W, this.H, r.n); }
@@ -423,7 +426,8 @@ export class Game {
   flyToFrame(c, dur) {
     const F = this.L.frame;
     clearTimeout(this._sayTo);
-    this.queueSpeech('是' + BY_ID[this.ans].name + '！', () => { if (this.rev) this.rev.voiceDone = true; }, String(this.ans));
+    if (clipReady(String(this.ans))) this.nameAfterCry = true;
+    else this.queueSpeech('是' + BY_ID[this.ans].name + '！', () => { if (this.rev) this.rev.voiceDone = true; }, String(this.ans));
     const sec = Math.max(0, (this.rt - (this.readyT == null ? this.rt : this.readyT)) / 60);
     const sp = speedOf(sec);
     this.gain = { pts: Math.round(sp[1] * (1 + 0.5 * (this.n - 3))), label: sp[2], sec, fast: sp[1] >= 80 };
@@ -581,7 +585,9 @@ export class Game {
     r.t += dt;
     const at = (n) => pt < n && r.t >= n;
     if (this.shake) this.shake = Math.max(0, this.shake - dt);
-    if (at(6)) this.sfx('reveal');
+    if (at(5)) playCry(this.ans, (pixelSprite(this.ans, L.Nb) || { h: 60 }).h / L.Nb);
+    if (at(22)) this.sfx('reveal');
+    if (at(40) && this.nameAfterCry) { this.nameAfterCry = false; if (!playClip(String(this.ans), () => { if (this.rev) this.rev.voiceDone = true; })) r.voiceDone = true; }
     if (at(12)) {
       this.bannerT = 0.0001;
       const name = BY_ID[this.ans].name;
@@ -661,6 +667,7 @@ export class Game {
     const L = this.L; if (!L) return;
     const t = this.t;
     drawBackground(ctx, L.W, L.H, t);
+    if (this.scene === 'round' || this.scene === 'out') drawTheme(ctx, L.W, L.H, t, this.ans ? BY_ID[this.ans].color : null);
     if (this.scene === 'title' || this.scene === 'loading' || this.scene === 'offline') this.drawTitle(ctx);
     else this.drawPlay(ctx);
     this.fx.draw(ctx, L.H);
