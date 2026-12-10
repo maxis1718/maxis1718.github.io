@@ -10,7 +10,7 @@ const STEP_LOOKAHEAD = 0.12; // s scheduled ahead
 const TICK_MS = 25;
 const VOICE_CAP = 24; // concurrent voices total
 const BGM_VOICE_CAP = 18; // bgm leaves headroom for sfx
-const BGM_LEVEL = 0.35; // bgm relative to sfx
+const BGM_LEVEL = 0.245; // bgm relative to sfx
 const XFADE = 0.3;
 
 // ---------------------------------------------------------------- utils
@@ -121,12 +121,12 @@ function buildEngine(ctx) {
 
   const shelf = ctx.createBiquadFilter(); // tame the fizz: kid-friendly
   shelf.type = 'highshelf';
-  shelf.frequency.value = 5200;
-  shelf.gain.value = -5;
+  shelf.frequency.value = 3600;
+  shelf.gain.value = -10; // softer, rounder tone overall
   shelf.connect(comp);
 
   E.master = ctx.createGain();
-  E.master.gain.value = 0.62;
+  E.master.gain.value = 0.44;
   E.master.connect(shelf);
 
   E.sfxBus = ctx.createGain();
@@ -203,8 +203,9 @@ function tone(E, o) {
   if (!voiceOK(E, t, end, o.bgm)) return end;
   const osc = ctx.createOscillator();
   osc.setPeriodicWave(E.waves[o.wave || 'p25s']);
-  osc.frequency.setValueAtTime(o.f, t);
-  if (o.fp) for (const [dt, f] of o.fp) osc.frequency.exponentialRampToValueAtTime(f, t + dt);
+  const pm = o.bgm ? 1 : (E.pm || 1); // per-call random transposition for sound effects (variety)
+  osc.frequency.setValueAtTime(o.f * pm, t);
+  if (o.fp) for (const [dt, f] of o.fp) osc.frequency.exponentialRampToValueAtTime(f * pm, t + dt);
   const g = ctx.createGain();
   g.gain.value = 0;
   envelope(g.gain, t, o.dur, o.vol, o.a, o.d, o.s, r);
@@ -689,7 +690,10 @@ function makePlayer(E, name, t0) {
   const song = getSong(E, name, SONGS);
   const g = E.ctx.createGain();
   g.connect(E.bgmBus);
-  return { name, song, g, t0, next: 0, buses: makeBuses(E, g, song), dead: false };
+  // each time a song starts it may be in a different key
+  const KEYS = [0, 0, 2, -2, 3, -3, 5];
+  const pitch = Math.pow(2, KEYS[(Math.random() * KEYS.length) | 0] / 12);
+  return { name, song, g, t0, next: 0, buses: makeBuses(E, g, song), dead: false, pitch };
 }
 function pump(E, p, until) {
   const sd = p.song.stepDur;
@@ -700,7 +704,7 @@ function pump(E, p, until) {
     const step = p.next % p.song.steps;
     // swing: delay the off-beat 8th
     const sw = p.song.swing && step % 4 === 2 ? p.song.swing * sd : 0;
-    playStep(E, p.song, p.song.by[step], p.t0 + p.next * sd + sw, p.buses, true);
+    playStep(E, p.song, p.song.by[step], p.t0 + p.next * sd + sw, p.buses, true, p.pitch || 1);
     p.next++;
   }
 }
@@ -867,7 +871,10 @@ function playSfx(E, name, opts, t) {
   const fn = SFX[name];
   if (!fn) return 0;
   const o = opts || {};
-  return fn(E, t, o, rng(o.seed));
+  // every effect comes out in a slightly different key each time (pentatonic-friendly steps), so nothing repeats exactly
+  const STEPS = [0, 0, 2, -3, 3, 5, -5, 7];
+  E.pm = o.seed != null ? 1 : Math.pow(2, STEPS[(Math.random() * STEPS.length) | 0] / 12);
+  try { return fn(E, t, o, rng(o.seed)); } finally { E.pm = 1; }
 }
 
 /** Test hook: schedule a sound on any BaseAudioContext starting at t=0.05. Returns duration to render. */
@@ -922,7 +929,7 @@ export function createAudio() {
     try {
       const ctx = new AC({ latencyHint: 'interactive' });
       E = buildEngine(ctx);
-      E.master.gain.value = muted ? 0 : 0.62;
+      E.master.gain.value = muted ? 0 : 0.44;
       E.duckG.gain.value = ducked ? 0.25 : 1;
       if (ctx.addEventListener) ctx.addEventListener('statechange', () => { if (ctx.state === 'running') startWanted(); });
     } catch (e) {
@@ -1010,7 +1017,7 @@ export function createAudio() {
     },
     setMuted(b) {
       muted = !!b;
-      try { if (E) ramp(E.master.gain, muted ? 0 : 0.62, 0.06); } catch (e) {}
+      try { if (E) ramp(E.master.gain, muted ? 0 : 0.44, 0.06); } catch (e) {}
     },
     get muted() { return muted; },
     duck(on) {

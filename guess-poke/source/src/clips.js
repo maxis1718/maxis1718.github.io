@@ -31,7 +31,7 @@ export function playClip(key, onend) {
   try {
     if (ctx.state !== 'running') ctx.resume();
     const s = ctx.createBufferSource(); s.buffer = b;
-    const g = ctx.createGain(); g.gain.value = 1.0;
+    const g = ctx.createGain(); g.gain.value = 0.75;
     s.connect(g); g.connect(ctx.destination);
     try { audioRef.duck(true); } catch (e) {}
     s.onended = () => { try { audioRef.duck(false); } catch (e) {} onend && onend(); };

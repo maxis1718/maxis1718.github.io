@@ -48,7 +48,7 @@ export class Game {
     this.gain = null;
     this.recentCards = [];
     this.n = 3;
-    this.track = 0;
+    this.track = (Math.random() * TRACKS.length) | 0; // a different song first each time
     this.scoreBump = 0;
     this.levelUp = null;
     this.cards = [];
@@ -255,6 +255,7 @@ export class Game {
     const sess = ++this.sess;
     this.store.set('played', '1');
     resetFailed();
+    this.track = (Math.random() * TRACKS.length) | 0;
     this.score = 0; this.newRecord = false; this.record = null; this.bestAtStart = this.best;
     this.correct = 0; this.meter = 0; this.round = this.firstEver ? 0 : this.round; this.n = 3; this.levelUp = null;
     this.sfx('tap');
@@ -275,7 +276,7 @@ export class Game {
     this.firstEver = false;
     clearTimeout(this._sayTo);
     try { this.voice.cancel(); } catch (e) {}
-    try { this.audio.magnet(null); this.audio.bgm('town'); } catch (e) {}
+    try { this.audio.magnet(null); this.audio.bgm(TRACKS[(Math.random() * TRACKS.length) | 0]); } catch (e) {}
     this.cards = []; this.rev = null; this.next = null; this.revealed = false; this.levelUp = null; this.record = null;
     this.ptr.down = false; this.ptr.card = null; this.ptr.home = false; this.homeHold = 0;
     this.fx.clear();

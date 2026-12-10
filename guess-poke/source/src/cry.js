@@ -14,8 +14,8 @@ export function playCry(id, size = 0.5) {
     const types = ['square', 'triangle', 'sawtooth', 'square', 'triangle'];
     const type = types[(r() * types.length) | 0];
     const n = 2 + ((r() * 3) | 0); // syllables
-    const out = ctx.createGain(); out.gain.value = type === 'sawtooth' ? 0.10 : type === 'square' ? 0.12 : 0.2;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600 + r() * 1800; lp.Q.value = 0.7;
+    const out = ctx.createGain(); out.gain.value = type === 'sawtooth' ? 0.06 : type === 'square' ? 0.07 : 0.13;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800 + r() * 1200; lp.Q.value = 0.7;
     out.connect(lp); lp.connect(ctx.destination);
     let t = t0;
     const shape = r(); // melodic contour family
