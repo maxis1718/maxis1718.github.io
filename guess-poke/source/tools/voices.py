@@ -27,8 +27,8 @@ for key, name in items:
     fade = min(400, len(x) // 4); x[:fade] *= np.linspace(0, 1, fade); x[-fade:] *= np.linspace(1, 0, fade)
     x = x / max(1e-6, np.abs(x).max()) * 0.89
     sf.write('/tmp/v.wav', x, a.sample_rate)
-    # slightly brighter, a touch higher & quicker = friendlier; 64 kbps keeps it clean
+    # slightly brighter, a touch higher, ~6% slower than natural = friendlier; 64 kbps keeps it clean
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', '/tmp/v.wav', '-af',
-                    f'asetrate={a.sample_rate}*1.06,aresample=44100,atempo=1/1.06*1.04,highpass=f=90,treble=g=2',
+                    f'asetrate={a.sample_rate}*1.06,aresample=44100,atempo=1/1.06*0.936,highpass=f=90,treble=g=2',
                     '-ac', '1', '-b:a', '64k', out], check=True)
 print('done')
