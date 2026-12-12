@@ -1,0 +1,33 @@
+# Render voice/<key>.mp3 for every entry in tools/voice-lines.json (sherpa-onnx Matcha Baker + Vocos, offline).
+# usage: python3 tools/voices.py [/tmp/tts] [--force] [key ...]    (same voice/settings as the guess-poke name clips)
+import sys, os, json, subprocess, numpy as np, soundfile as sf, sherpa_onnx
+from opencc import OpenCC
+args = [a for a in sys.argv[1:] if not a.startswith('--')]
+base = args[0] if args and os.path.isdir(args[0]) else '/tmp/tts'
+only = [a for a in args if not os.path.isdir(a)]
+d = base + '/matcha-icefall-zh-baker/'
+cc = OpenCC('t2s')
+tts = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(
+  model=sherpa_onnx.OfflineTtsModelConfig(matcha=sherpa_onnx.OfflineTtsMatchaModelConfig(
+    acoustic_model=d + 'model-steps-3.onnx', vocoder=base + '/vocos-22khz-univ.onnx', lexicon=d + 'lexicon.txt',
+    tokens=d + 'tokens.txt', dict_dir=d + 'dict'), num_threads=2),
+  rule_fsts=d + 'phone.fst,' + d + 'date.fst,' + d + 'number.fst'))
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+lines = json.load(open(os.path.join(root, 'tools/voice-lines.json'), encoding='utf8'))
+out_dir = os.path.join(root, '../voice'); os.makedirs(out_dir, exist_ok=True)
+for key, text in lines.items():
+    if only and key not in only: continue
+    out = f'{out_dir}/{key}.mp3'
+    if os.path.exists(out) and '--force' not in sys.argv: continue
+    t = cc.convert(text).replace('喔', '哟')
+    a = tts.generate(t, sid=0, speed=1.0)
+    x = np.array(a.samples, dtype=np.float32)
+    nz = np.where(np.abs(x) > 0.015)[0]
+    if len(nz): x = x[max(0, nz[0] - 600): nz[-1] + 3000]
+    fade = min(400, len(x) // 4); x[:fade] *= np.linspace(0, 1, fade); x[-fade:] *= np.linspace(1, 0, fade)
+    x = x / max(1e-6, np.abs(x).max()) * 0.89
+    sf.write('/tmp/pv.wav', x, a.sample_rate)
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', '/tmp/pv.wav', '-af',
+                    f'asetrate={a.sample_rate}*1.06,aresample=44100,atempo=1/1.06*0.936,highpass=f=90,treble=g=2',
+                    '-ac', '1', '-b:a', '64k', out], check=True)
+    print(key, text)

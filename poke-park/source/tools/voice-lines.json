@@ -1,0 +1,8 @@
+{
+  "hello": "寶可夢遊樂園！", "menu_color": "塗顏色！", "menu_balls": "彩色球！", "menu_memory": "翻翻卡！", "menu_guess": "我是誰？",
+  "c_red": "紅色", "c_orange": "橘色", "c_yellow": "黃色", "c_green": "綠色", "c_blue": "藍色", "c_purple": "紫色",
+  "c_pink": "粉紅色", "c_brown": "咖啡色", "c_black": "黑色", "c_white": "白色", "c_gray": "灰色",
+  "great": "好棒！", "wow": "哇！好漂亮！", "yay": "耶！", "again": "再試一次！", "almost": "差一點點！",
+  "remember": "記住喔！", "who_was": "剛剛是誰呢？", "find_same": "找一樣的！", "where": "在哪裡呢？",
+  "put_same": "放進一樣顏色的籃子！", "more": "還有喔！", "all_done": "全部放好了！"
+}
