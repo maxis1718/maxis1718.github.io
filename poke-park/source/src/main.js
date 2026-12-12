@@ -75,7 +75,8 @@ function resize() {
   app.W = W; app.H = H; app.S = S;
   // centre column for wide screens
   app.CW = Math.min(W, Math.round(H * 0.62)); app.x0 = Math.floor((W - app.CW) / 2);
-  app.chrome.home.x = app.x0 + 4; app.chrome.mute.x = app.x0 + app.CW - 30;
+  // chrome sits in the real screen corners (on wide screens too)
+  app.chrome.home.x = 4; app.chrome.mute.x = W - 30;
   app.scene && app.scene.resize && app.scene.resize(W, H);
 }
 window.addEventListener('resize', resize);
@@ -108,7 +109,12 @@ function filterChrome(evs) {
       }
       continue;
     }
-    if (e.t === 'move' && ((e.id ?? 'x') === chrome.homeId || (e.id ?? 'x') === chrome.muteId)) continue;
+    if (e.t === 'move' && (e.id ?? 'x') === chrome.homeId) {
+      // finger slid off HOME: cancel the hold (a drag that merely started there must not quit the game)
+      if (!inR(app.chrome.home, e.x, e.y, 8)) { chrome.homeId = null; chrome.homeHold = 0; }
+      continue;
+    }
+    if (e.t === 'move' && (e.id ?? 'x') === chrome.muteId) continue;
     out.push(e);
   }
   return out;

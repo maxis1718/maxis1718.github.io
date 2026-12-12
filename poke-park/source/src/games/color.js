@@ -3,20 +3,22 @@
 // the finger. Any colour is fine (purple Pikachu!). All regions painted -> party, name, big "next" arrow, auto-next.
 import { drawBg, drawPanel, roundRect, PAL, drawStar } from '../ui/kit.js';
 import { FX } from '../ui/fx.js';
-import { loadImage, prepare, pixelSprite, BY_ID } from '../core/poke.js';
+import { loadImage, prepare, pixelSprite, BY_ID, resetFailed } from '../core/poke.js';
 import { segment } from './color/segment.js';
 import { potsFor, drawPot, makePaint, RAINBOW_P, cleanColour, fromHex, hex } from './color/paint.js';
 
 const R = Math.round;
 const FAVS = [25, 1, 4, 7, 393, 702, 235];
 // clear shapes, kid-friendly, colour well (checked with tools: /tmp/color contact sheets)
-const OTHERS = [133, 39, 172, 175, 35, 152, 155, 258, 255, 252, 387, 390, 501, 656, 722, 728, 810, 816, 183, 311, 312,
+const OTHERS = [133, 39, 172, 152, 255, 252, 387, 390, 501, 656, 722, 728, 810, 816, 183, 311, 312,
   417, 151, 120, 174, 173, 403, 742, 761, 906, 113, 300, 498, 778, 136, 135, 471, 196, 147, 194, 700, 725, 650, 446];
 // difficulty: [max fillable regions, min region size as a fraction of the body]
 const LEVELS = [[4, 0.06], [5, 0.05], [5, 0.045], [6, 0.04], [6, 0.035], [7, 0.03], [8, 0.027], [8, 0.024], [9, 0.021], [10, 0.019]];
 const BLANK = fromHex('#ffffff'), BLANK_SH = fromHex('#ece6f0'), BLANK_DOT = fromHex('#e2dcef');
 const INK = fromHex(PAL.ink);
 
+// per-Pokémon segmentation tweaks (busy artwork: fewer, stronger lines)
+const TUNE = { 235: { weakFrac: 0.28, speck: 6, inkFrac: 0.46, more: 2 } };
 const pageCache = new Map(); // `${id}:${long}:${lvl}` -> Promise<page|null>
 
 function buildPage(id, long, lvl) {
@@ -27,7 +29,7 @@ function buildPage(id, long, lvl) {
       setTimeout(() => { // yield a frame so the loading sparkle keeps moving
         try {
           const [maxRegions, minFrac] = LEVELS[lvl];
-          const p = segment(im, long, { maxRegions, minFrac, weakFrac: 0.2 });
+          const p = segment(im, long, Object.assign({ minFrac, weakFrac: 0.2 }, TUNE[id], { maxRegions: maxRegions + ((TUNE[id] || {}).more || 0) }));
           if (p.regions.filter((r) => !r.fixed).length < 2 && lvl > 0) { res(null); return; }
           p.id = id; p.long = long; p.lvl = lvl;
           p.pots = potsFor(p);
@@ -52,7 +54,7 @@ export class ColorGame {
     this.page = null; this.sel = 0; this.potHop = [];
     this.ptr = null; // active finger {id, kind:'pic'|'pot'|'thumb'|'next', lastX, lastY, painted:Set}
     this.idle = 0; this.doneT = 0; this.hop = 0; this.slide = 0; this.thumbWig = 0; this.nextPress = 0;
-    this.lastPaintSfx = -99; this.loadT = 0;
+    this.lastPaintSfx = -99; this.loadT = 0; this.anims = []; this.fills = [];
   }
   makeOrder() {
     const sh = OTHERS.filter((id) => BY_ID[id]).sort(() => Math.random() - 0.5);
@@ -71,7 +73,7 @@ export class ColorGame {
     a.preload(['wow', 'great', 'yay', 'c_red', 'c_orange', 'c_yellow', 'c_green', 'c_blue', 'c_purple', 'c_pink', 'c_brown', 'c_black', 'c_white', 'c_gray']);
     this.startRound();
   }
-  exit() { this.dead = true; }
+  exit() { this.dead = true; clearTimeout(this.retryT); clearTimeout(this.warmT); }
   level() { if (this.opts.level != null) return this.opts.level; return Math.min(LEVELS.length - 1, this.round + (this.n >= 12 ? 1 : 0)); }
   startRound() {
     const id = this.order[this.round % this.order.length];
@@ -83,12 +85,23 @@ export class ColorGame {
     prepare(id, [this.L ? this.L.thumbN : 30]);
     buildPage(id, this.long, lvl).then((p) => {
       if (this.dead || token !== this.token) return;
-      if (!p) { const k = this.order.indexOf(id); if (k >= 0 && this.order.length > 3) this.order.splice(k, 1); else this.round++; this.startRound(); return; }
+      if (!p) {
+        // never loop synchronously: drop the cached failure, move on a bit later; after a few misses in a row
+        // (offline) keep the loading sparkle up and retry the same picture every 1.5 s
+        pageCache.delete(id + ':' + this.long + ':' + lvl);
+        this.fails = (this.fails || 0) + 1;
+        if (this.fails >= 3) { this.retryT = setTimeout(() => { if (!this.dead && token === this.token) { resetFailed(); this.startRound(); } }, 1500); }
+        else this.retryT = setTimeout(() => { if (!this.dead && token === this.token) { this.round++; this.startRound(); } }, 50);
+        return;
+      }
+      this.fails = 0;
       this.setPage(p);
-      // warm the next picture in the background
-      const nid = this.order[(this.round + 1) % this.order.length];
-      setTimeout(() => { if (!this.dead) { buildPage(nid, this.long, Math.min(LEVELS.length - 1, lvl + 1)); prepare(nid, [this.L.thumbN]); } }, 600);
     });
+  }
+  warmNext() { // build the next picture while the party plays (nobody notices a short hitch then)
+    const nid = this.order[(this.round + 1) % this.order.length];
+    const lvl = Math.min(LEVELS.length - 1, this.level() + 1);
+    this.warmT = setTimeout(() => { if (!this.dead) { buildPage(nid, this.long, lvl); prepare(nid, [this.L.thumbN]); } }, 900);
   }
   setPage(p) {
     const W = p.gw + 2, H = p.gh + 2;
@@ -343,6 +356,7 @@ export class ColorGame {
   celebrate() {
     const a = this.app, L = this.L;
     this.state = 'done'; this.doneT = 0; this.hop = 70;
+    this.warmNext();
     this.fx.confetti(a.W, 80);
     this.fx.stars(L.px + L.pw / 2, L.py + L.ph / 2, 10, 3);
     a.sfx('done');

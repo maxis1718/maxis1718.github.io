@@ -25,6 +25,8 @@ export function loadClip(key) {
 }
 export function clipReady(key) { const b = bufs.get(key); return b && typeof b.then !== 'function' ? b : null; }
 // returns true if it played
+let current = null;
+export function stopClip() { if (current) { try { current.onended = null; current.stop(); } catch (e) {} try { audioRef.duck(false); } catch (e) {} current = null; } }
 export function playClip(key, onend) {
   const b = clipReady(key);
   const ctx = audioRef && audioRef.ctx;
@@ -36,7 +38,9 @@ export function playClip(key, onend) {
     const g = ctx.createGain(); g.gain.value = 0.75;
     s.connect(g); g.connect(ctx.destination);
     try { audioRef.duck(true); } catch (e) {}
-    s.onended = () => { try { audioRef.duck(false); } catch (e) {} onend && onend(); };
+    stopClip(); // one voice at a time: a new line replaces the previous one
+    current = s;
+    s.onended = () => { if (current === s) current = null; try { audioRef.duck(false); } catch (e) {} onend && onend(); };
     s.start(ctx.currentTime + 0.02);
     return true;
   } catch (e) { return false; }

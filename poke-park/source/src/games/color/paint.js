@@ -23,11 +23,12 @@ export function hsl2rgb([h, s, l]) {
 // nearest spoken colour name
 export function colourName(c) {
   const [h, s, l] = rgb2hsl(c);
-  if (l > 0.9 || (l > 0.8 && s < 0.25)) return 'c_white';
+  if (s < 0.16) return l > 0.72 ? 'c_white' : l < 0.28 ? 'c_black' : 'c_gray';
+  if (l > 0.94) return 'c_white';
+  if (h >= 15 && h < 75 && l > 0.76 && s < 0.8) return 'c_white'; // cream / ivory / beige
   if (l < 0.17) return 'c_black';
-  if (s < 0.16) return l > 0.78 ? 'c_white' : l < 0.28 ? 'c_black' : 'c_gray';
-  if (h >= 12 && h < 48 && l < 0.5 && !(s > 0.75 && l > 0.42)) return 'c_brown';
-  if (h < 12 || h >= 342) return l > 0.74 ? 'c_pink' : 'c_red';
+  if (h >= 12 && h < 48 && (l < 0.5 || s < 0.45) && !(s > 0.75 && l > 0.42)) return 'c_brown';
+  if (h < 12 || h >= 342) return l > 0.72 ? 'c_pink' : 'c_red';
   if (h < 40) return 'c_orange';
   if (h < 68) return 'c_yellow';
   if (h < 165) return 'c_green';
@@ -58,19 +59,27 @@ export function potsFor(page) {
     if (g) g.area += r.area; else groups.push({ c, L, area: r.area });
   }
   groups.sort((a, b) => b.area - a.area);
-  const real = groups.filter((g) => g.area >= page.body * 0.03).slice(0, 4);
-  if (!real.length && groups.length) real.push(groups[0]);
-  const pots = real.map((g) => makePaint(g.c, { real: true }));
-  // fun colours: as different as possible from what we have
+  // every pot gets its own spoken name: the bigger colour of a name wins
+  const used = new Set(), pots = [];
+  for (const g of groups) {
+    if (pots.length >= 4 || g.area < page.body * 0.03) break;
+    const p = makePaint(g.c, { real: true });
+    if (used.has(p.name)) continue;
+    used.add(p.name); pots.push(p);
+  }
+  if (!pots.length && groups.length) { const p = makePaint(groups[0].c, { real: true }); pots.push(p); used.add(p.name); }
+  // fun colours: as different as possible from what we have, never a name we already have
   const have = pots.map((p) => lab(...p.base));
   while (pots.length < 5) {
     let best = null, bd = -1;
     for (const f of FUN) {
+      if (used.has(colourName(f))) continue;
       const L = lab(...f); let m = 1e9;
       for (const h of have) m = Math.min(m, Math.hypot(h[0] - L[0], h[1] - L[1], h[2] - L[2]));
       if (m > bd) { bd = m; best = f; }
     }
-    pots.push(makePaint(best)); have.push(lab(...best));
+    if (!best) break;
+    const p = makePaint(best); pots.push(p); have.push(lab(...best)); used.add(p.name);
   }
   // rainbow order looks neat in the tray (low-saturation colours at the end)
   const key = (p) => { const [h, s, l] = rgb2hsl(p.base); return s < 0.18 || l > 0.9 ? 1000 + (1 - l) : (h + 15) % 360; };

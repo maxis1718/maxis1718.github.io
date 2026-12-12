@@ -104,7 +104,7 @@ export class Hub {
     for (const e of events) {
       if (this.leaving >= 0) break;
       if (e.t === 'down') {
-        this.down = this.hit(e.x, e.y);
+        this.down = this.hit(e.x, e.y); this.downId = e.id;
         if (this.down >= 0) { a.sfx('pick'); const r = this.rects[this.down]; this.fx.sparkle(e.x, e.y, 3, 8); this.fx.ring(e.x, e.y, 14, '#ffffff', 16); }
         else {
           const f = this.hitFriend(e.x, e.y);
@@ -114,6 +114,7 @@ export class Hub {
           } else this.fx.sparkle(e.x, e.y, 2, 6);
         }
       }
+      if (e.t === 'up' && this.down >= 0 && e.id !== this.downId) continue;
       if (e.t === 'up' && this.down >= 0) {
         const i = this.hit(e.x, e.y);
         if (i === this.down) {
@@ -125,7 +126,7 @@ export class Hub {
         }
         this.down = -1;
       }
-      if (e.t === 'cancel') this.down = -1;
+      if (e.t === 'cancel' && e.id === this.downId) this.down = -1;
     }
     for (let i = 0; i < 4; i++) { const target = i === this.down || i === this.leaving ? 1 : 0; this.press[i] += (target - this.press[i]) * Math.min(1, 0.45 * dt); }
     for (const f of this.friends) if (f.hop > 0) f.hop = Math.max(0, f.hop - dt / 40);

@@ -64,7 +64,7 @@ export class BallGame {
     const crowd = lv[0] * lv[1] >= 16 ? 0.88 : 1; // smaller balls when the room gets full
     const r = clamp(R(Math.min(RW * 0.058, H * 0.036) * crowd), 10, 17);
     const wt = 3, bw = 4 * r + 4 + 2 * wt, bh = R(3.3 * r);
-    const N = Math.min(84, bw + 6);
+    const N = Math.min(84, bw - 2); // sprite never wider than its basket
     const lowBottom = floor - R(2.7 * r) - 8;
     const lowRim = lowBottom - bh;
     const headUp = R(N * 0.62);
@@ -444,7 +444,7 @@ export class BallGame {
       const sp = pixelSprite(k.pid, L.N);
       const bump = k.press > 0.5 ? 1 : 0;
       if (sp) {
-        const x = R(k.icx - sp.w / 2 + o.x), y = R(k.rimY - sp.h * 0.62 + o.y);
+        const x = clamp(R(k.icx - sp.w / 2 + o.x), L.rx0 + 1, L.rx1 - sp.w - 1), y = R(k.rimY - sp.h * 0.62 + o.y);
         if (k.hint > 0.05 || k.excited) { ctx.globalAlpha = k.excited ? 0.9 : k.hint * (0.6 + 0.4 * Math.sin(this.t * 0.2)); ctx.drawImage(sp.rim, x - 1, y - 1); ctx.globalAlpha = 1; }
         ctx.drawImage(sp.img, x, y);
       }
