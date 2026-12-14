@@ -19,9 +19,13 @@ const PRAISE = ['great', 'yay', 'wow', 'great', 'yay'];
 const COLHEX = { yellow: PAL.yellow, green: PAL.green, red: PAL.red, blue: PAL.blue, white: PAL.white, brown: PAL.brown, pink: PAL.pink, black: PAL.black, purple: PAL.purple, gray: PAL.gray };
 
 const backOut = (p) => { const q = p - 1, k = 1.4; return 1 + (k + 1) * q * q * q + k * q * q; };
+// gentle ramp: pairs 2,2,3,3,4,4,6 pairs (4 cards first, twice), recall 1,1,2,2,3,3,4 cards; interleaved
+const PAIR_LV = [0, 0, 1, 1, 2, 2, 3];
+const RECALL_LV = [0, 0, 1, 1, 2, 2, 3];
 function stepCfg(step) {
-  if (step < 8) return { type: step % 2 === 0 ? 'pairs' : 'recall', lv: step >> 1 };
-  return { type: step % 2 === 0 ? 'pairs' : 'recall', lv: Math.random() < 0.65 ? 3 : 2 };
+  const i = step >> 1;
+  if (i < PAIR_LV.length) return { type: step % 2 === 0 ? 'pairs' : 'recall', lv: step % 2 === 0 ? PAIR_LV[i] : RECALL_LV[i] };
+  return { type: step % 2 === 0 ? 'pairs' : 'recall', lv: Math.random() < 0.6 ? 3 : 2 };
 }
 
 // best grid for n items of aspect (w/h) in an area; incomplete last row is centred
@@ -62,7 +66,7 @@ export class MemoryGame {
     const st = app.store;
     this.stars = clamp(parseInt(st.get('memory.stars') || '0', 10) || 0, 0, METER - 1);
     const saved = parseInt(st.get('memory.step') || '0', 10) || 0;
-    this.step = clamp(saved - 2, 0, 6) & ~1; // warm up a little below where she left off, always starting with pairs
+    this.step = 0; void saved; // always start easy: 4 cards (2 pairs) first
     this.themeI = (Math.random() * THEMES.length) | 0;
     this.flying = null;     // star flying to the meter
     this.meterPop = 0; this.bigT = -1;
