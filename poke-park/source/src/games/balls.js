@@ -55,14 +55,16 @@ export class BallGame {
   layout(W, H) {
     const a = this.app;
     W = W || a.W; H = H || a.H;
-    const RW = Math.min(W, Math.max(a.CW || W, R(H * 1.5)));
+    const land = W > H * 1.1;
+    // landscape (iPad on a stand): keep the room compact and centred so baskets are reachable and balls big
+    const RW = land ? Math.min(W, R(H * 1.25)) : Math.min(W, Math.max(a.CW || W, R(H * 1.5)));
     const rx0 = Math.floor((W - RW) / 2), rx1 = rx0 + RW;
     const top = a.safeTop || 34;
     const fh = R(H * 0.16); // drawBg('balls') paints a floor band of this height; balls roll on the rug
     const floor = H - fh + Math.max(12, R(fh * 0.42));
     const lv = LEVELS[Math.min(this.level, LEVELS.length) - 1];
     const crowd = lv[0] * lv[1] >= 16 ? 0.88 : 1; // smaller balls when the room gets full
-    const r = clamp(R(Math.min(RW * 0.058, H * 0.036) * crowd), 10, 17);
+    const r = land ? clamp(R(Math.min(RW * 0.06, H * 0.05) * crowd), 10, 22) : clamp(R(Math.min(RW * 0.058, H * 0.036) * crowd), 10, 17);
     const wt = 3, bw = 4 * r + 4 + 2 * wt, bh = R(3.3 * r);
     const N = Math.min(84, bw - 2); // sprite never wider than its basket
     const lowBottom = floor - R(2.7 * r) - 8;
