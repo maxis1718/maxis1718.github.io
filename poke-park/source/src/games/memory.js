@@ -20,12 +20,14 @@ const COLHEX = { yellow: PAL.yellow, green: PAL.green, red: PAL.red, blue: PAL.b
 
 const backOut = (p) => { const q = p - 1, k = 1.4; return 1 + (k + 1) * q * q * q + k * q * q; };
 // gentle ramp: pairs 2,2,3,3,4,4,6 pairs (4 cards first, twice), recall 1,1,2,2,3,3,4 cards; interleaved
-const PAIR_LV = [0, 0, 1, 1, 2, 2, 3];
-const RECALL_LV = [0, 0, 1, 1, 2, 2, 3];
+// parents' ramp: finish each size 5 times before it gets harder — pairs 4 cards x5, 6 x5, 8 x5, then 12;
+// recall rounds (interleaved) ramp the same way: 1 card x5, 2 x5, 3 x5, then 4
+const PAIR_LV = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3];
+const RECALL_LV = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3];
 function stepCfg(step) {
   const i = step >> 1;
   if (i < PAIR_LV.length) return { type: step % 2 === 0 ? 'pairs' : 'recall', lv: step % 2 === 0 ? PAIR_LV[i] : RECALL_LV[i] };
-  return { type: step % 2 === 0 ? 'pairs' : 'recall', lv: Math.random() < 0.6 ? 3 : 2 };
+  return { type: step % 2 === 0 ? 'pairs' : 'recall', lv: 3 };
 }
 
 // best grid for n items of aspect (w/h) in an area; incomplete last row is centred
