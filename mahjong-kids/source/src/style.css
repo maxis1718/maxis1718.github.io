@@ -1,0 +1,32 @@
+/* Base look: warm wooden play table with a soft green felt mat. Agents style their own parts with .act-* classes. */
+:root { --felt: #2f7d5b; --felt2: #27694c; --wood: #c98b52; --wood2: #a86d3c; --ink: #3b2a20; --cream: #fff7e8;
+  --gold: #ffcf4a; --red: #e8544e; --blue: #3c8ce7; --green: #2fae66; --tile-w: 72px; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--wood2);
+  font-family: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; color: var(--ink);
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+#app { position: fixed; inset: 0; display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: radial-gradient(120% 90% at 50% 40%, #3a9068 0%, var(--felt) 45%, var(--felt2) 100%); }
+#app::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .18;
+  background-image: radial-gradient(rgba(255,255,255,.35) 1px, transparent 1.4px); background-size: 6px 6px; }
+.topbar { position: relative; z-index: 5; display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; min-height: 56px; }
+.iconbtn { width: 46px; height: 46px; border-radius: 14px; border: 3px solid var(--ink); background: var(--cream);
+  box-shadow: 0 4px 0 var(--ink); display: grid; place-items: center; font-size: 22px; cursor: pointer; position: relative; }
+.iconbtn:active, .iconbtn.down { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.iconbtn .hold { position: absolute; left: 4px; bottom: 3px; height: 4px; border-radius: 2px; background: var(--gold); width: 0; }
+.stage { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; }
+.fade-in { animation: fadein .35s ease-out both; } @keyframes fadein { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+.toptitle { font-weight: 800; font-size: 20px; color: var(--cream); text-shadow: 0 2px 0 rgba(0,0,0,.25); }
+.logo { font-size: 26px; letter-spacing: 2px; color: var(--gold); text-shadow: 0 3px 0 var(--ink); }
+.hub { justify-content: flex-start; overflow-y: auto; touch-action: pan-y; padding: 8px 12px 24px; }
+.lessons { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; width: 100%; max-width: 900px; }
+@media (min-width: 700px) { .lessons { grid-template-columns: repeat(4, 1fr); gap: 16px; } .lname { font-size: 20px; } .lstars { font-size: 22px; } }
+.lesson { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px 10px;
+  border-radius: 18px; border: 3px solid var(--ink); background: var(--cream); box-shadow: 0 5px 0 var(--ink); font: inherit; color: var(--ink); }
+.lesson:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
+.lesson.next { animation: bob 1.1s ease-in-out infinite; background: #fff1c2; }
+@keyframes bob { 50% { transform: translateY(-5px); } }
+.lname { font-weight: 800; font-size: 17px; } .lstars { color: #f0a500; font-size: 18px; letter-spacing: 2px; }
+.lnum { position: absolute; top: 6px; left: 8px; font-weight: 800; font-size: 13px; opacity: .5; }
+.tile { display: inline-block; } .tile svg { width: 100%; height: 100%; display: block; }
