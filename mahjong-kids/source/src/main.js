@@ -1,6 +1,6 @@
 // Shell: lesson map (hub), activity host, shared app API (voice, sfx, music, progress), chrome buttons.
 import { createAudio } from './engine.js';
-import { initClips, loadClip, playClip } from './clips.js';
+import { initClips, loadClip, playClip, stopClip } from './clips.js';
 import { LESSONS, TILE_NAMES } from './lessons.js';
 import { tileEl } from './tiles/tiles.js';
 import { ACTIVITIES } from './activities/index.js';
@@ -26,8 +26,8 @@ const app = {
   // voice clip: voice/<key>.mp3 ; tile names: say('t_d1') = 一筒. One line at a time (new replaces old).
   say(key, onend) {
     if (playClip(key, onend)) return;
-    const t0 = performance.now();
-    Promise.resolve(loadClip(key)).then(() => { if (performance.now() - t0 < 1500 && playClip(key, onend)) return; onend && onend(); });
+    const t0 = performance.now(), gen = sayGen;
+    Promise.resolve(loadClip(key)).then(() => { if (gen === sayGen && performance.now() - t0 < 1500 && playClip(key, onend)) return; onend && onend(); });
   },
   sayTile(code, onend) { this.say('t_' + code, onend); },
   preload(keys) { keys.forEach((k) => loadClip(k)); },
@@ -43,7 +43,8 @@ const app = {
 window.__mj = { app };
 
 let current = null;
-function clear() { if (current && current.destroy) { try { current.destroy(); } catch (e) { console.error(e); } } current = null; root.innerHTML = ''; }
+let sayGen = 0;
+function clear() { sayGen++; try { stopClip(); } catch (e) {} if (current && current.destroy) { try { current.destroy(); } catch (e) { console.error(e); } } current = null; root.innerHTML = ''; }
 
 function topbar(inLesson) {
   const bar = document.createElement('div'); bar.className = 'topbar';

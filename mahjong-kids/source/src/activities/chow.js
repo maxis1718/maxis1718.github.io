@@ -53,8 +53,10 @@ export class ChowActivity extends Base {
     };
     const add = (list) => { for (const c of shuffle(list)) if (cand.length < nChoices - 1 && ok(c)) cand.push(c); };
     if (!hard) {
-      add([1, 2, 3, 4, 5, 6, 7, 8, 9].filter((k) => Math.abs(k - n) >= 2 && k <= Math.max(5, n + 3)).map((k) => suit + k).slice(0, 4));
-      add(other.map((o) => o + (1 + rnd(5))));
+      // only numbers this lesson has taught (pool max), so no unseen tiles appear
+      const maxN = Math.max(...this.lesson.pool.map((c) => +c.slice(1)).filter((x) => x > 0), 3);
+      add([1, 2, 3, 4, 5, 6, 7, 8, 9].filter((k) => Math.abs(k - n) >= 2 && k <= maxN).map((k) => suit + k).slice(0, 4));
+      add(other.map((o) => o + (1 + rnd(maxN))));
     } else {
       add([suit + (n + 1), suit + (n - 1), ...other.map((o) => o + n)]);
     }
