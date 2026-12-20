@@ -955,6 +955,24 @@ const SFX = {
     }
     return end;
   },
+  // tile "name" without words: number n = n soft plucks walking up a pentatonic scale (so she can count by ear);
+  // timbre per suit: 筒 bell, 條 zheng, 萬 music box; honours = one warm 3-note chord
+  tile(E, t, o, R) {
+    const code = o.code || 'd1';
+    const scale = ['C5', 'D5', 'E5', 'G5', 'A5', 'C6', 'D6', 'E6', 'G6'];
+    if (!/^[dbc][1-9]$/.test(code)) {
+      ['C5', 'E5', 'G5'].forEach((n, i) => inst(E, 'zheng', { t: t + i * 0.03, f: nf(n), dur: 0.12, vol: 0.12, send: 0.4 }));
+      return t + 0.8;
+    }
+    const n = +code[1], timbre = code[0] === 'd' ? 'bell' : code[0] === 'b' ? 'zheng' : 'mbox';
+    const gap = n <= 3 ? 0.17 : n <= 6 ? 0.12 : 0.09;
+    let end = t;
+    for (let i = 0; i < n; i++) {
+      const f = nf(scale[i]) / (timbre === 'bell' ? 2 : 1);
+      end = inst(E, timbre, { t: t + i * gap, f, dur: 0.06, vol: timbre === 'bell' ? 0.16 : 0.15, send: 0.35 });
+    }
+    return end + 0.2;
+  },
   twinkle(E, t, o, R) {
     const pent = ['C6', 'D6', 'E6', 'G6', 'A6', 'C7'];
     const n = pent[o.note != null ? o.note % pent.length : Math.floor(R() * pent.length)];

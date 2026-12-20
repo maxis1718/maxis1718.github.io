@@ -24,7 +24,21 @@ const app = {
   sfx(name, opts) { try { audio.sfx(name, opts); } catch (e) {} },
   bgm(name) { try { audio.bgm(name); } catch (e) {} },
   // voice clip: voice/<key>.mp3 ; tile names: say('t_d1') = 一筒. One line at a time (new replaces old).
+  // Voice removed (parents' request): every voice key is turned into a pleasant sound instead.
+  // Tiles -> counting plucks (sfx 'tile'), rule words -> their jingles, praise -> sparkle, hints -> soft chime.
   say(key, onend) {
+    const MAP = { pair: 'match', pung: 'pung', chow: 'chow', win: 'win', great: 'twinkle', yay: 'twinkle', wow: 'cheer',
+      all_done: 'done', again: null, almost: null };
+    let name = null, opts, dur = 600;
+    if (key.startsWith('t_')) { name = 'tile'; opts = { code: key.slice(2) }; const n = +key.slice(3) || 1; dur = 250 + n * 150; }
+    else if (key in MAP) { name = MAP[key]; dur = name === 'win' || name === 'done' || name === 'cheer' ? 1800 : 700; }
+    else if (key.startsWith('l_')) { name = 'select'; dur = 700; } // lesson intro: a little "let's go" chime
+    else { name = 'twinkle'; dur = 500; } // other prompts (find_same, which_next, ...)
+    if (name && !this.audio.muted) this.sfx(name, opts);
+    const gen = sayGen;
+    if (onend) setTimeout(() => { if (gen === sayGen) onend(); }, dur);
+  },
+  _sayVoice(key, onend) {
     if (playClip(key, onend)) return;
     const t0 = performance.now(), gen = sayGen;
     Promise.resolve(loadClip(key)).then(() => { if (gen === sayGen && performance.now() - t0 < 1500 && playClip(key, onend)) return; onend && onend(); });
