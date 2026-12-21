@@ -12,7 +12,7 @@ import { THEMES, TINT, rr, disk, backFace, frontFace, spriteBox, drawPoke, arrow
 const R = Math.round;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const PAIRS = [2, 3, 4, 6];
-const PEEK = [90, 90, 54, 0];            // frames all cards are shown at the start of a pairs round
+const PEEK = [150, 210, 300, 390];       // frames all cards are shown at the start of a pairs round (4/6/8/12 cards)
 const RECALL = [[1, 2], [2, 3], [3, 3], [4, 4]]; // [cards, choices]
 const SHOW = [150, 165, 190, 215];        // frames the recall cards stay up
 const METER = 5;
@@ -140,11 +140,13 @@ export class MemoryGame {
     const top = a.safeTop + (r.type === 'recall' ? 20 : 8), bot = H - 10;
     let cardArea, choiceArea = null;
     if (r.type === 'pairs') {
-      cardArea = { x: px, y: top, w: PW, h: bot - top };
+      cardArea = { x: px, y: top, w: PW, h: bot - top - 22 }; // room for the countdown dots below
       const gap = clamp(R(PW * 0.035), 5, 10);
       const g = fitGrid(r.cards.length, cardArea, 0.8, gap, R(Math.min(PW * 0.42, 120)), true);
       r.grid = g;
       g.rects.forEach((q, i) => Object.assign(r.cards[i], q));
+      r.dotsY = g.rects.reduce((m, q) => Math.max(m, q.y + q.h), 0) + 14;
+      r.dotsX = cardArea.x + R(cardArea.w / 2);
     } else {
       if (land) {
         const cw = R(PW * 0.56);
@@ -428,7 +430,7 @@ export class MemoryGame {
     // cards: lifted / glowing ones last
     const order = r.cards.slice().sort((p, q) => this.z(p) - this.z(q));
     for (const c of order) this.drawCard(ctx, c, r);
-    if (r.type === 'recall') this.drawRecallUI(ctx, r);
+    if (r.type === 'recall' || r.phase === 'peek') this.drawRecallUI(ctx, r);
     this.drawMeter(ctx);
     this.fx.draw(ctx);
     if (this.flying && this.flying.t > 0) {
@@ -496,8 +498,8 @@ export class MemoryGame {
   drawRecallUI(ctx, r) {
     const t = this.t;
     // countdown: shrinking dots, no numbers
-    if (r.phase === 'show') {
-      const n = 5, k = clamp(r.pt / SHOW[r.lv], 0, 1);
+    if (r.phase === 'show' || r.phase === 'peek') {
+      const n = 5, k = clamp(r.pt / (r.phase === 'peek' ? PEEK[r.lv] : SHOW[r.lv]), 0, 1);
       const gap = 14, x0 = r.dotsX - ((n - 1) * gap) / 2;
       for (let i = 0; i < n; i++) {
         const local = clamp(k * n - (n - 1 - i), 0, 1); // rightmost dot shrinks first

@@ -5,15 +5,17 @@ import { drawBg, drawPanel, roundRect, PAL, drawStar } from '../ui/kit.js';
 import { FX } from '../ui/fx.js';
 import { loadImage, prepare, pixelSprite, BY_ID, resetFailed } from '../core/poke.js';
 import { segment } from './color/segment.js';
-import { potsFor, drawPot, makePaint, RAINBOW_P, cleanColour, fromHex, hex } from './color/paint.js';
+import { paletteFor, drawPot, makePaint, RAINBOW_P, cleanColour, fromHex, hex, ERASE } from './color/paint.js';
+import { drawIcon } from '../ui/kit.js';
 
 const R = Math.round;
-const FAVS = [25, 1, 4, 7, 393, 702, 235];
+const FAVS = [25, 94, 1, 4, 7, 393, 702, 235];
 // clear shapes, kid-friendly, colour well (checked with tools: /tmp/color contact sheets)
 const OTHERS = [133, 39, 172, 152, 255, 252, 387, 390, 501, 656, 722, 728, 810, 816, 183, 311, 312,
   417, 151, 120, 174, 173, 403, 742, 761, 906, 113, 300, 498, 778, 136, 135, 471, 196, 147, 194, 700, 725, 650, 446];
 // difficulty: [max fillable regions, min region size as a fraction of the body]
 const LEVELS = [[4, 0.06], [5, 0.05], [5, 0.045], [6, 0.04], [6, 0.035], [7, 0.03], [8, 0.027], [8, 0.024], [9, 0.021], [10, 0.019]];
+const TOOLS = ['fill', 'brush', 'brush_s', 'eraser'];
 const BLANK = fromHex('#ffffff'), BLANK_SH = fromHex('#ece6f0'), BLANK_DOT = fromHex('#e2dcef');
 const INK = fromHex(PAL.ink);
 
@@ -32,7 +34,7 @@ function buildPage(id, long, lvl) {
           const p = segment(im, long, Object.assign({ minFrac, weakFrac: 0.2 }, TUNE[id], { maxRegions: maxRegions + ((TUNE[id] || {}).more || 0) }));
           if (p.regions.filter((r) => !r.fixed).length < 2 && lvl > 0) { res(null); return; }
           p.id = id; p.long = long; p.lvl = lvl;
-          p.pots = potsFor(p);
+          p.pots = paletteFor(p);
           res(p);
         } catch (e) { console.warn(e); res(null); }
       }, 16);
@@ -55,6 +57,8 @@ export class ColorGame {
     this.ptr = null; // active finger {id, kind:'pic'|'pot'|'thumb'|'next', lastX, lastY, painted:Set}
     this.idle = 0; this.doneT = 0; this.hop = 0; this.slide = 0; this.thumbWig = 0; this.nextPress = 0;
     this.lastPaintSfx = -99; this.loadT = 0; this.anims = []; this.fills = [];
+    this.tool = ['fill', 'brush', 'brush_s', 'eraser'].includes(app.store.get('color.tool')) ? app.store.get('color.tool') : 'fill';
+    this.toolHop = {}; this.brushed = false; this.dirty = false; this.lastBrushSfx = -99;
   }
   makeOrder() {
     const sh = OTHERS.filter((id) => BY_ID[id]).sort(() => Math.random() - 0.5);
@@ -62,8 +66,8 @@ export class ColorGame {
     // after the favourites: mostly new friends, with a favourite again every 4th picture
     let f = 0;
     for (let i = 0; i < sh.length; i++) { out.push(sh[i]); if (i % 3 === 2) out.push(FAVS[f++ % FAVS.length]); }
-    if (this.n >= 7) { // she has seen the favourites already: start with Pikachu, then mix
-      return [25].concat(out.slice(7).filter((x) => x !== 25));
+    if (this.n >= FAVS.length) { // she has seen the favourites already: start with Pikachu, then mix
+      return [25, 94].concat(out.slice(FAVS.length).filter((x) => x !== 25 && x !== 94));
     }
     return out;
   }
@@ -111,6 +115,7 @@ export class ColorGame {
     this.page = p; this.pc = c; this.pg = g; this.pimg = img; this.px32 = new Uint32Array(img.data.buffer);
     this.fills = p.regions.map((r) => (r.fixed ? makePaint(cleanColour(r.rgb), { fixed: true }) : null));
     this.anims = [];
+    this.bc = new Array(p.gw * p.gh).fill(null); this.brushed = false; // free-brush layer, per cell
     this.todo = p.regions.filter((r) => !r.fixed).length;
     // outline mask (outside cells touching the body) + shadow canvas
     const body = (x, y) => x >= 0 && y >= 0 && x < p.gw && y < p.gh && p.lbl[y * p.gw + x] !== -1;
@@ -130,7 +135,8 @@ export class ColorGame {
     this.potHop = this.pots.map(() => 0); this.potLift = this.pots.map(() => 0);
     if (this.sel >= this.pots.length) this.sel = 0;
     // pick a starting pot: the Pokémon's own main colour is selected (so the first tap already looks right)
-    this.sel = Math.max(0, this.pots.findIndex((q) => q.real));
+    if (this.selHex == null) this.sel = Math.max(0, this.pots.findIndex((q) => q.real));
+    else { const k = this.pots.findIndex((q) => q.name === this.selName); this.sel = k >= 0 ? k : 0; }
     this.state = 'play'; this.slide = 1; this.idle = 0; this.hop = 0;
     this.layout();
   }
@@ -141,31 +147,51 @@ export class ColorGame {
     const land = W > H * 1.05;
     const L = { land };
     const top = a.safeTop + 4;
+    const NP = 12;
+    L.thumbN = 30;
     if (!land) {
+      // phone / tablet portrait: tools row on top, picture, 2 rows of 6 pots at the bottom
       const x0 = a.x0, CW = a.CW;
-      const slot = Math.floor((CW - 8) / 6), pw = Math.min(46, slot - 2);
-      const potH = R(pw * 0.86);
-      const trayH = potH + 18, trayY = H - trayH - Math.max(6, R(H * 0.02));
+      const tb = CW >= 270 ? 38 : 34, tg = 3;
+      L.tools = TOOLS.map((t, i) => ({ t, x: x0 + 4 + i * (tb + tg), y: top, w: tb, h: tb }));
+      const tw = 40;
+      L.thumb = { x: x0 + CW - tw - 6, y: top - 1, w: tw, h: tw };
+      L.nextSmall = { x: L.thumb.x - 44, y: top - 1, w: 40, h: 40 };
+      const slot = Math.floor((CW - 8) / 6), pw = Math.min(44, slot - 3);
+      const rowH = R(pw * 0.86) + 10;
+      const trayH = rowH * 2 + 12, trayY = H - trayH - Math.max(6, R(H * 0.02));
       L.tray = { x: x0 + 2, y: trayY, w: CW - 4, h: trayH };
       L.pots = [];
-      for (let i = 0; i < 6; i++) { const sx = x0 + 4 + i * slot + R((CW - 8 - slot * 6) / 2); L.pots.push({ x: sx + R((slot - pw) / 2), y: trayY + 10, w: pw, hit: { x: sx, y: trayY - 14, w: slot, h: trayH + 20 } }); }
-      L.thumbN = 30;
-      const tw = 40;
-      L.thumb = { x: x0 + CW - tw - 6, y: top, w: tw, h: tw };
-      L.area = { x: x0 + 4, y: top, w: CW - 8, h: trayY - 8 - top };
+      for (let i = 0; i < NP; i++) {
+        const c = i % 6, r = (i / 6) | 0, sx = x0 + 4 + c * slot + R((CW - 8 - slot * 6) / 2), py = trayY + 9 + r * rowH;
+        L.pots.push({ x: sx + R((slot - pw) / 2), y: py, w: pw, hit: { x: sx, y: py - (r ? 2 : 12), w: slot, h: rowH + (r ? 10 : 12) } });
+      }
+      L.area = { x: x0 + 4, y: top + tb + 6, w: CW - 8, h: trayY - 6 - (top + tb + 6) };
+      const nb = 50;
+      L.next = { x: x0 + R((CW - nb) / 2), y: trayY + R((trayH - nb) / 2), w: nb, h: nb };
     } else {
-      const LW = Math.min(W, R(H * 1.75)), lx = R((W - LW) / 2);
-      const pw = 44, colW = pw * 2 + 16;
-      const cx = lx + LW - colW - 6;
-      const tw = 40;
-      L.thumbN = 30;
-      L.thumb = { x: cx + R((colW - tw) / 2), y: top, w: tw, h: tw };
-      const potH = R(pw * 0.86), rowH = potH + 12;
-      const trayH = rowH * 3 + 12, trayY = Math.min(H - trayH - 6, Math.max(top + tw + 8, R((H - trayH) / 2) + 20));
-      L.tray = { x: cx, y: trayY, w: colW, h: trayH };
+      // landscape (iPad first): palette on the LEFT, tools on the RIGHT, the page in the middle
+      const LW = Math.min(W, R(H * 1.9)), lx = R((W - LW) / 2);
+      const rowH = Math.min(58, Math.floor((H - top - 16) / 6));
+      const pw = Math.min(44, Math.floor((rowH - 9) / 0.86));
+      const trayW = pw * 2 + 20, trayH = rowH * 6 + 10;
+      const trayY = Math.max(top, R((H - trayH) / 2) + 6);
+      L.tray = { x: lx + 4, y: trayY, w: trayW, h: trayH };
       L.pots = [];
-      for (let i = 0; i < 6; i++) { const c = i % 2, r = (i / 2) | 0; const px = cx + 6 + c * (pw + 4), py = trayY + 8 + r * rowH; L.pots.push({ x: px, y: py, w: pw, hit: { x: px - 2, y: py - 4, w: pw + 4, h: rowH } }); }
-      L.area = { x: lx + 6, y: top, w: cx - lx - 14, h: H - top - 6 };
+      for (let i = 0; i < NP; i++) {
+        const c = i % 2, r = (i / 2) | 0, px = L.tray.x + 7 + c * (pw + 6), py = trayY + 8 + r * rowH;
+        L.pots.push({ x: px, y: py, w: pw, hit: { x: px - 3, y: py - 3, w: pw + 6, h: rowH } });
+      }
+      const tb = Math.min(46, Math.floor((H - top - 40 - 60) / 4) - 6), colW = Math.max(tb, 44) + 12;
+      const cx = lx + LW - colW - 4;
+      const tw = 40;
+      L.thumb = { x: cx + R((colW - tw) / 2), y: top - 1, w: tw, h: tw };
+      L.tools = TOOLS.map((t, i) => ({ t, x: cx + R((colW - tb) / 2), y: top + tw + 8 + i * (tb + 6), w: tb, h: tb }));
+      const nb = 50, ny = Math.min(H - nb - 8, top + tw + 8 + 4 * (tb + 6) + 6);
+      L.next = { x: cx + R((colW - nb) / 2), y: ny, w: nb, h: nb };
+      L.nextSmall = L.next;
+      const ax = L.tray.x + trayW + 8;
+      L.area = { x: ax, y: top, w: cx - 8 - ax, h: H - top - 8 };
     }
     // grid size for new pages: biggest integer zoom that still gives a 72..110 px picture
     const ar = L.area;
@@ -181,21 +207,12 @@ export class ColorGame {
       L.z = z; L.pw = pw * z; L.ph = ph * z;
       L.px = ar.x + R((ar.w - L.pw) / 2);
       L.py = ar.y + R((ar.h - L.ph) / 2);
-      // keep clear of the hint thumbnail when there is room
-      const th = L.thumb;
-      if (!land && L.px + L.pw > th.x && L.py < th.y + th.h + 4) {
-        const need = th.y + th.h + 4 - L.py, room = ar.y + ar.h - (L.py + L.ph);
-        L.py += Math.max(0, Math.min(need, room));
-      }
-      const nb = 50;
-      L.next = land ? { x: L.tray.x + R((L.tray.w - nb) / 2), y: L.tray.y + R((L.tray.h - nb) / 2), w: nb, h: nb }
-        : { x: a.x0 + R((a.CW - nb) / 2), y: L.tray.y + R((L.tray.h - nb) / 2) - 2, w: nb, h: nb };
     }
     this.L = L;
   }
   // ---------- picture pixels ----------
   colAt(paint, x, y, sh) {
-    if (!paint) return (x & 1) === 0 && (y & 1) === 0 && ((x + y) & 3) === 0 ? BLANK_DOT : sh ? BLANK_SH : BLANK;
+    if (!paint || paint.erase) return (x & 1) === 0 && (y & 1) === 0 && ((x + y) & 3) === 0 ? BLANK_DOT : sh ? BLANK_SH : BLANK;
     if (paint.rainbow) { const q = RAINBOW_P[(((x + y + 600) / 4) | 0) % RAINBOW_P.length]; return sh ? q.shade : q.base; }
     return sh ? paint.shade : paint.base;
   }
@@ -210,7 +227,7 @@ export class ColorGame {
       if (gx < 0 || gy < 0 || gx >= p.gw || gy >= p.gh) continue;
       const c = gy * p.gw + gx, l = p.lbl[c];
       if (l === -2) this.put(i, INK);
-      else if (l >= 0) this.put(i, this.colAt(this.fills[l], gx, gy, p.shade[c]));
+      else if (l >= 0) this.put(i, this.colAt(this.bc[c] || this.fills[l], gx, gy, p.shade[c]));
     }
     this.pg.putImageData(this.pimg, 0, 0);
   }
@@ -222,8 +239,8 @@ export class ColorGame {
         const d = Math.hypot(gx - anim.ox, gy - anim.oy);
         if (d <= anim.r - 1.5) this.put(i, this.colAt(anim.to, gx, gy, sh));
         else if (d <= anim.r) { const q = anim.to.rainbow ? RAINBOW_P[(((gx + gy + 600) / 4) | 0) % 6] : anim.to; this.put(i, q.light); }
-        else this.put(i, this.colAt(anim.from, gx, gy, sh));
-      } else this.put(i, this.colAt(this.fills[ri], gx, gy, sh));
+        else this.put(i, this.colAt(this.bc[c] || anim.from, gx, gy, sh));
+      } else this.put(i, this.colAt(this.bc[c] || this.fills[ri], gx, gy, sh));
     }
   }
   // ---------- input ----------
@@ -246,7 +263,8 @@ export class ColorGame {
   pickPot(i) {
     const a = this.app;
     if (!this.pots || !this.pots[i]) return;
-    this.sel = i; this.potHop[i] = 1;
+    this.sel = i; this.potHop[i] = 1; this.selName = this.pots[i].name; this.selHex = this.pots[i].hex;
+    if (this.tool === 'eraser') this.setTool(this.lastPaintTool || 'fill', true);
     a.sfx('brush');
     const pt = this.pots[i];
     a.say(pt.rainbow ? 'yay' : pt.name);
@@ -263,7 +281,8 @@ export class ColorGame {
     stroke.add(ri);
     const to = this.pots[this.sel];
     const from = this.fills[ri];
-    const same = from && (from === to || (from.hex === to.hex && !from.fixed));
+    const r0 = this.page.regions[ri];
+    const same = from && (from === to || (from.hex === to.hex && !from.fixed)) && !r0.cells.some((c) => this.bc[c]);
     if (same) { this.fx.sparkle(x, y, 2, 6); return true; }
     const r = this.page.regions[ri];
     let maxD = 0; for (const c of r.cells) { const d = Math.hypot((c % this.page.gw) - gx, ((c / this.page.gw) | 0) - gy); if (d > maxD) maxD = d; }
@@ -276,6 +295,38 @@ export class ColorGame {
     this.fx.burst(x, y, 8, cols, 1.3);
     this.fx.sparkle(x, y, 3, 8);
     return true;
+  }
+  nextRect() { return this.state === 'done' ? this.L.next : this.L.nextSmall; }
+  nextVisible() { return this.state === 'done' || (this.state === 'play' && this.brushed && this.slide <= 0); }
+  setTool(t, quiet) {
+    if (t !== 'eraser') this.lastPaintTool = t;
+    this.tool = t; this.toolHop[t] = 1; this.app.store.set('color.tool', t);
+    if (!quiet) { this.app.sfx(t === 'fill' ? 'pop' : 'brush'); const r = this.L.tools.find((q) => q.t === t); if (r) this.fx.sparkle(r.x + r.w / 2, r.y + r.h / 2, 4, 10); }
+  }
+  brushRad() { const z = this.L.z || 3; return this.tool === 'brush_s' ? Math.max(1.6, 5 / z) : Math.max(2.4, 10 / z); }
+  // free brush: a round pixel dab, clipped to the body and never over ink lines
+  brushAt(x, y) {
+    const L = this.L, p = this.page; if (!p || !L.z) return false;
+    const ox = L.px + R(this.offX()), oy = L.py + R(this.offY());
+    const fx = (x - ox) / L.z - 1, fy = (y - oy) / L.z - 1, r = this.brushRad(), r2 = (r + 0.25) * (r + 0.25);
+    const paint = this.tool === 'eraser' ? ERASE : this.pots[this.sel];
+    const W = p.gw + 2; let changed = false;
+    for (let gy = Math.floor(fy - r); gy <= Math.ceil(fy + r); gy++) {
+      if (gy < 0 || gy >= p.gh) continue;
+      for (let gx = Math.floor(fx - r); gx <= Math.ceil(fx + r); gx++) {
+        if (gx < 0 || gx >= p.gw) continue;
+        const dx = gx + 0.5 - fx, dy = gy + 0.5 - fy; if (dx * dx + dy * dy > r2) continue;
+        const c = gy * p.gw + gx, l = p.lbl[c]; if (l < 0) continue;
+        if (this.anims.some((an) => an.ri === l)) continue;
+        const cur = this.bc[c];
+        if (cur === paint || (!cur && paint === ERASE && !this.fills[l])) continue;
+        this.bc[c] = paint === ERASE && !this.fills[l] ? null : paint;
+        this.put((gy + 1) * W + gx + 1, this.colAt(this.bc[c] || this.fills[l], gx, gy, p.shade[c]));
+        changed = true;
+      }
+    }
+    if (changed) { this.dirty = true; if (paint !== ERASE) this.brushed = true; }
+    return changed;
   }
   update(dt, events) {
     const a = this.app;
@@ -293,14 +344,18 @@ export class ColorGame {
         this.ptr = null;
         this.idle = 0;
         if (this.state === 'loading') { this.fx.sparkle(e.x, e.y, 3, 8); a.sfx('bubble'); continue; }
-        if (this.state === 'done' && this.hitR(this.L.next, e.x, e.y, 8)) { this.ptr = { id: e.id, kind: 'next' }; this.nextPress = 1; continue; }
+        if (this.nextVisible() && this.hitR(this.nextRect(), e.x, e.y, 6)) { this.ptr = { id: e.id, kind: 'next' }; this.nextPress = 1; continue; }
         if (this.page && this.hitR(this.L.thumb, e.x, e.y, 4)) { this.ptr = { id: e.id, kind: 'thumb' }; this.thumbWig = 1; a.sfx('pop'); a.say('p:' + this.curId); continue; }
+        const ti = this.L.tools ? this.L.tools.findIndex((q) => this.hitR(q, e.x, e.y, 3)) : -1;
+        if (ti >= 0) { this.ptr = { id: e.id, kind: 'tool' }; this.setTool(TOOLS[ti]); continue; }
         const pi = this.potAt(e.x, e.y);
         if (pi >= 0 && this.state !== 'loading') { this.ptr = { id: e.id, kind: 'pot' }; this.pickPot(pi); continue; }
         if (this.page && this.slide < 0.6 && this.state !== "leaving") {
           const st = new Set();
-          this.ptr = { id: e.id, kind: 'pic', x: e.x, y: e.y, stroke: st };
-          if (!this.paintAt(e.x, e.y, 9, st)) this.fx.sparkle(e.x, e.y, 2, 5);
+          const brush = this.tool !== 'fill';
+          this.ptr = { id: e.id, kind: brush ? 'brush' : 'pic', x: e.x, y: e.y, stroke: st };
+          if (brush) { if (this.brushAt(e.x, e.y)) this.brushFx(e.x, e.y, true); else this.fx.sparkle(e.x, e.y, 1, 4); }
+          else if (!this.paintAt(e.x, e.y, 9, st)) this.fx.sparkle(e.x, e.y, 2, 5);
           if (this.state === 'done') this.doneT = Math.min(this.doneT, 60); // still playing: postpone auto-next
         }
         continue;
@@ -314,19 +369,29 @@ export class ColorGame {
         P.x = e.x; P.y = e.y; this.idle = 0;
         if (this.state === 'done') this.doneT = Math.min(this.doneT, 60);
       }
+      if (e.t === 'move' && this.ptr.kind === 'brush') {
+        const P = this.ptr, dx = e.x - P.x, dy = e.y - P.y, d = Math.hypot(dx, dy);
+        const n = Math.max(1, Math.ceil(d / Math.max(1, this.brushRad() * (this.L.z || 3) * 0.4)));
+        let any = false;
+        for (let i = 1; i <= n; i++) any = this.brushAt(P.x + (dx * i) / n, P.y + (dy * i) / n) || any;
+        if (any) this.brushFx(e.x, e.y, false);
+        P.x = e.x; P.y = e.y; this.idle = 0;
+        if (this.state === 'done') this.doneT = Math.min(this.doneT, 60);
+      }
       if (e.t === 'move' && this.ptr.kind === 'pot') {
         // sliding along the tray picks pots too (feels like a xylophone)
         const pi = this.potAt(e.x, e.y); if (pi >= 0 && pi !== this.sel) this.pickPot(pi);
       }
       if (e.t === 'up' || e.t === 'cancel') {
-        if (this.ptr.kind === 'next' && e.t === 'up' && this.hitR(this.L.next, e.x, e.y, 12)) this.goNext();
+        if (this.ptr.kind === 'next' && e.t === 'up' && this.hitR(this.nextRect(), e.x, e.y, 12)) { if (this.state === 'done') this.goNext(); else if (this.state === 'play') this.celebrate(); }
         this.nextPress = 0;
         this.ptr = null;
       }
     }
+    if (this.dirty && this.pg) { this.pg.putImageData(this.pimg, 0, 0); this.dirty = false; }
     // waves
     if (this.anims.length) {
-      for (const an of this.anims) { an.t += dt; const k = Math.min(1, an.t / an.dur); an.r = an.maxD * (1 - (1 - k) * (1 - k)); this.paintRegion(an.ri, an); if (k >= 1) { an.end = true; this.paintRegion(an.ri, null); } }
+      for (const an of this.anims) { an.t += dt; const k = Math.min(1, an.t / an.dur); an.r = an.maxD * (1 - (1 - k) * (1 - k)); this.paintRegion(an.ri, an); if (k >= 1) { an.end = true; for (const c of this.page.regions[an.ri].cells) this.bc[c] = null; this.paintRegion(an.ri, null); } }
       this.anims = this.anims.filter((an) => !an.end);
       this.pg.putImageData(this.pimg, 0, 0);
     }
@@ -336,7 +401,7 @@ export class ColorGame {
       if (this.doneT > 60 * 7.5 && !this.ptr) this.goNext();
     }
     // gentle hint: after a while, sparkle on a still-blank region
-    if (this.state === 'play' && this.idle > 300 && ((this.t | 0) % 50) < dt && this.page) {
+    if (this.state === 'play' && this.tool === 'fill' && this.idle > 300 && ((this.t | 0) % 50) < dt && this.page) {
       const blank = this.page.regions.filter((r, i) => !this.fills[i]);
       if (blank.length) { const r = blank[(Math.random() * blank.length) | 0]; const P = this.gridToBuf(r.spot[0], r.spot[1]); this.fx.sparkle(P.x, P.y, 3, 5); }
     }
@@ -346,11 +411,20 @@ export class ColorGame {
       this.potLift[i] += (target - this.potLift[i]) * Math.min(1, 0.3 * dt);
     }
     this.thumbWig = Math.max(0, this.thumbWig - 0.04 * dt);
+    for (const k in this.toolHop) this.toolHop[k] = Math.max(0, this.toolHop[k] - 0.08 * dt);
     this.hop = Math.max(0, this.hop - dt);
     if (this.slide > 0) this.slide = Math.max(0, this.slide - 0.06 * dt);
     if (this.state === 'loading') { this.loadT += dt; if (((this.t | 0) % 10) < dt) { const A = this.L.area; this.fx.sparkle(A.x + A.w / 2 + (Math.random() - 0.5) * 50, A.y + A.h / 2 + (Math.random() - 0.5) * 40, 1, 6); } }
     if (this.state === 'leaving') { this.leaveT += dt; if (this.leaveT > 16) { this.round++; this.startRound(); } }
     this.fx.update(dt);
+  }
+  brushFx(x, y, first) {
+    if (this.t - this.lastBrushSfx > 9 || first) { this.app.sfx('brush'); this.lastBrushSfx = this.t; }
+    const q = this.tool === 'eraser' ? null : this.pots[this.sel];
+    if (Math.random() < (first ? 1 : 0.35)) {
+      if (q) this.fx.burst(x, y, first ? 5 : 2, q.rainbow ? RAINBOW_P.map((c) => c.hex) : [q.hex, hex(q.light)], 0.8);
+      else this.fx.sparkle(x, y, 1, 4);
+    }
   }
   gridToBuf(gx, gy) { const L = this.L; return { x: L.px + (gx + 1.5) * L.z, y: L.py + (gy + 1.5) * L.z }; }
   celebrate() {
@@ -364,7 +438,7 @@ export class ColorGame {
     this.n++; a.store.set('color.n', this.n);
     try {
       const g = JSON.parse(a.store.get('color.gallery') || '[]');
-      g.unshift({ id: this.curId, l: this.page.long, v: this.page.lvl, f: this.fills.map((f) => (f.fixed ? 0 : f.hex)) });
+      g.unshift({ id: this.curId, l: this.page.long, v: this.page.lvl, f: this.fills.map((f) => (!f ? null : f.fixed ? 0 : f.hex)), b: this.brushed ? 1 : 0 });
       a.store.set('color.gallery', JSON.stringify(g.slice(0, 24)));
     } catch (e) {}
   }
@@ -403,7 +477,8 @@ export class ColorGame {
     if (this.page || this.state === 'loading') this.drawThumb(ctx);
     // tray + pots
     this.drawTray(ctx);
-    if (this.state === 'done') this.drawNext(ctx);
+    this.drawTools(ctx);
+    if (this.nextVisible()) this.drawNext(ctx);
     this.fx.draw(ctx);
   }
   drawLoading(ctx) {
@@ -432,7 +507,7 @@ export class ColorGame {
       return;
     }
     const done = this.state === 'done';
-    for (let i = 0; i < 6 && i < this.pots.length; i++) {
+    for (let i = 0; i < L.pots.length && i < this.pots.length; i++) {
       const P = L.pots[i], sel = i === this.sel;
       const hop = this.potHop[i] > 0 ? Math.sin(this.potHop[i] * Math.PI) * 8 : 0;
       const lift = this.potLift[i] + hop + (sel ? R(Math.sin(this.t * 0.1)) : 0);
@@ -450,8 +525,9 @@ export class ColorGame {
     }
   }
   drawNext(ctx) {
-    const r = this.L.next, pul = R(Math.sin(this.t * 0.15) * 2) + (this.nextPress ? -2 : 0);
-    const appear = Math.min(1, this.doneT / 20);
+    const r = this.nextRect(), done = this.state === 'done';
+    const pul = (done ? R(Math.sin(this.t * 0.15) * 2) : 0) + (this.nextPress ? -2 : 0);
+    const appear = done ? Math.min(1, this.doneT / 20) : 1;
     if (appear <= 0) return;
     const s = R(r.w * (0.5 + 0.5 * appear)) + pul * 2, x = r.x + R((r.w - s) / 2), y = r.y + R((r.h - s) / 2);
     roundRect(ctx, x, y + 4, s, s, R(s / 2), 'rgba(74,44,42,0.3)');
@@ -466,5 +542,35 @@ export class ColorGame {
       for (let i = 0; i < 6; i++) ctx.fillRect(cx + i * k, cy - (6 - i) * k + oy, k, (12 - 2 * i) * k);
     };
     arrow('rgba(74,44,42,0.35)', k); arrow(PAL.white, 0);
+  }
+  drawTools(ctx) {
+    const L = this.L; if (!L.tools) return;
+    const cur = this.pots && this.pots[this.sel];
+    for (const b of L.tools) {
+      const on = b.t === this.tool, hop = this.toolHop[b.t] ? R(Math.sin(this.toolHop[b.t] * Math.PI) * 4) : 0;
+      const y = b.y - (on ? 2 : 0) - hop, rr = 8;
+      roundRect(ctx, b.x, b.y + 3, b.w, b.h, rr, 'rgba(74,44,42,0.25)');
+      roundRect(ctx, b.x, y, b.w, b.h, rr, PAL.ink);
+      roundRect(ctx, b.x + 2, y + 2, b.w - 4, b.h - 4, rr - 2, on ? PAL.lemon : PAL.white);
+      if (on) { ctx.fillStyle = PAL.yellow; ctx.fillRect(b.x + 3, y + b.h - 5, b.w - 6, 2); }
+      const cx = b.x + R(b.w / 2), cy = y + R(b.h / 2), sc = b.w >= 40 ? 2 : 2;
+      if (b.t === 'fill') drawIcon(ctx, 'paint_bucket', cx, cy, PAL.ink, sc);
+      else if (b.t === 'eraser') this.drawEraser(ctx, cx, cy, sc);
+      else {
+        drawIcon(ctx, 'brush', cx - 2, cy - 2, PAL.ink, b.t === 'brush' ? sc : 1);
+        // dot = how fat the brush is, in the chosen colour
+        const d = b.t === 'brush' ? 7 : 4, dx = b.x + b.w - d - 5, dy = y + b.h - d - 6;
+        roundRect(ctx, dx - 1, dy - 1, d + 2, d + 2, R(d / 2) + 1, PAL.ink);
+        roundRect(ctx, dx, dy, d, d, R(d / 2), cur && !cur.rainbow ? cur.hex : '#ff8a8a');
+      }
+    }
+  }
+  drawEraser(ctx, cx, cy, k) {
+    // chunky pink eraser, tilted with pixel steps
+    const f = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(cx + x * k, cy + y * k, w * k, h * k); };
+    for (let i = 0; i < 6; i++) f(-6 + i, 2 - i, 6, 4, PAL.ink);
+    for (let i = 0; i < 6; i++) f(-1 + i, -3 - i + 5 - 5, 6, 4, PAL.ink);
+    for (let i = 0; i < 5; i++) { f(-5 + i, 2 - i, 4, 3, '#ffffff'); f(0 + i, -3 - i + 0, 4, 3, '#ff8fb8'); }
+    f(-6, 5, 12, 1, 'rgba(74,44,42,0.3)');
   }
 }

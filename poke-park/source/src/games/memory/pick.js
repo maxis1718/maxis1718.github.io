@@ -2,7 +2,7 @@
 // across consecutive rounds.
 import { ROSTER, BY_ID } from '../../core/poke.js';
 
-export const FAVS = [25, 1, 4, 7, 393, 235, 702];
+export const FAVS = [25, 1, 4, 7, 393, 235, 702, 94];
 const cut = ROSTER.findIndex((p) => p.id === 2); // curated, kid-friendly part of the roster comes first
 const POOL = ROSTER.slice(0, cut > 0 ? cut : 144).map((p) => p.id).filter((id) => !FAVS.includes(id));
 
@@ -12,7 +12,7 @@ const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = (Mat
 export { shuffle };
 
 export class Picker {
-  constructor() { this.hist = []; this.favQ = []; }
+  constructor() { this.hist = []; this.favQ = [94].concat(shuffle(FAVS.filter((i) => i !== 94))); } // 耿鬼 shows up in the very first round
   get recent() { const s = new Set(); for (const r of this.hist) for (const id of r) s.add(id); return s; }
   // n Pokémon, all looking different. favs: how many favourites to include.
   pick(n, favs = 1, exclude = []) {
@@ -31,7 +31,7 @@ export class Picker {
     // favourites, rotating through all of them
     let guard = 0;
     while (out.length < Math.min(favs, n) && guard++ < 30) {
-      if (!this.favQ.length) this.favQ = shuffle(FAVS.slice());
+      if (!this.favQ.length) { this.favQ = shuffle(FAVS.slice()); if (Math.random() < 0.5) this.favQ.unshift(94); } // 耿鬼 a bit more often
       const id = this.favQ.shift();
       if (!recent.has(id) && ok(id, 0)) out.push(id);
     }

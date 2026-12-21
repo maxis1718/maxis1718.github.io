@@ -132,3 +132,17 @@ export function drawPot(ctx, x, y, w, paint, o = {}) {
   ctx.fillStyle = blob; ctx.fillRect(cx + R(w * 0.12) + 1, ry + rh - 3, 3, 6);
   return h;
 }
+
+// Big palette (12 swatches): one per spoken colour name + rainbow. Where the Pokémon has its own colour of that
+// name, that exact colour takes the slot, so the 'real' look is always possible.
+const COMMON = [['c_red', '#ff5f5f'], ['c_orange', '#ff9a3c'], ['c_yellow', '#ffd43b'], ['c_green', '#5ad16b'],
+  ['c_blue', '#4fb8ff'], ['c_purple', '#a77cff'], ['c_pink', '#ff8fc8'], ['c_brown', '#a86b43'],
+  ['c_white', '#fdfbf6'], ['c_gray', '#a9adb8'], ['c_black', '#3d3a48']];
+export function paletteFor(page) {
+  const real = new Map();
+  for (const p of potsFor(page)) if (p.real && !real.has(p.name)) real.set(p.name, p);
+  const out = COMMON.map(([name, h]) => real.get(name) || makePaint(fromHex(h), { name }));
+  out.push(rainbowPaint());
+  return out;
+}
+export const ERASE = { erase: true, hex: 'erase', name: null };

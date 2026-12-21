@@ -10,6 +10,7 @@ import { BallGame } from './games/balls.js';
 import { MemoryGame } from './games/memory.js';
 import { PuzzleGame } from './games/puzzle.js';
 import { BubbleGame } from './games/bubbles.js';
+import { SeekGame } from './games/seek.js';
 
 const store = {
   get(k) { try { return localStorage.getItem('pokepark.' + k); } catch (e) { return null; } },
@@ -25,7 +26,7 @@ voiceAPI.setEnabled(!audio.muted);
 voiceAPI.setDuck((on) => { try { audio.duck(on); } catch (e) {} });
 initClips(audio);
 
-const SCENES = { hub: Hub, color: ColorGame, balls: BallGame, memory: MemoryGame, puzzle: PuzzleGame, bubbles: BubbleGame };
+const SCENES = { hub: Hub, color: ColorGame, balls: BallGame, memory: MemoryGame, puzzle: PuzzleGame, bubbles: BubbleGame, seek: SeekGame };
 
 const app = {
   W: 0, H: 0, S: 1, t: 0,
@@ -36,6 +37,8 @@ const app = {
   // Voice: key 'p:<id>' = "是<名字>！" clip; other keys = voice/<key>.mp3 (see SPEC). Loads on demand, plays when ready
   // (gives up after 1.5 s so a late clip never talks over the next thing). Returns nothing.
   say(key, onend) {
+    // voice is off in the park (parents found the TTS voice unpleasant) — sound effects carry the feedback
+    if (onend) setTimeout(onend, 400); return;
     if (playClip(key, onend)) return;
     const t0 = performance.now();
     Promise.resolve(loadClip(key)).then(() => {

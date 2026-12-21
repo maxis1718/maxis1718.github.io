@@ -14,12 +14,13 @@ const TILES = [
   { key: 'mahjong', label: '小小麻將', color: 'lemon' },
   { key: 'puzzle', label: '拼圖', color: 'rose' },
   { key: 'bubbles', label: '泡泡', color: 'sky2' },
+  { key: 'seek', label: '找找看', color: 'cyan' },
 ];
-const TILE_COL = { sky2: '#d3f9d8' };
+const TILE_COL = { sky2: '#d3f9d8', cyan: '#d0f4f7' };
 const TITLE = '遊樂園';
 const TITLE_COLS = ['#ff6b6b', '#fcc419', '#4dabf7'];
 const FRIENDS = [393, 702, 235, 133, 39, 54];
-const LAYOUTS = [['w', 2, 2, 2], ['w', 3, 3], [4, 3], [3, 4]];
+const LAYOUTS = [[2, 2, 2, 2], [4, 4], [3, 3, 2]];
 const R = Math.round;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (k) => k * k * (3 - 2 * k);
@@ -104,6 +105,7 @@ export class Hub {
       if (key === 'color') prepare(25, [r.N]);
       if (key === 'memory') prepare(393, [r.Nc]);
       if (key === 'puzzle') prepare(1, [r.ps - 8]);
+      if (key === 'seek') prepare(94, [r.Ns]);
     });
     // friends on the hills (only where there is room)
     const bottom = Math.max(...this.rects.map((r) => r.y + r.h));
@@ -302,6 +304,8 @@ export class Hub {
       mjTile(ctx, tx, ty + b1, mw, mh, 'dots2');
       mjTile(ctx, tx + mw + gapm, ty + b2, mw, mh, 'bird');
       if (k >= 1 && ph < 130 && ((t / 6) | 0) % 2) { drawStar(ctx, tx - 2, ty, 0.6); drawStar(ctx, tx + mw * 2 + gapm + 2, ty + mh - 4, 0.6, '#ffc9de'); }
+    } else if (key === 'seek') {
+      this.drawSeek(ctx, r, T, t, col);
     } else if (key === 'puzzle') {
       this.drawPuzzle(ctx, r, T, t, col);
     } else if (key === 'bubbles') {
@@ -322,6 +326,41 @@ export class Hub {
         bubble(ctx, bx, by, rr, cols[i % cols.length]);
       }
     }
+  }
+  drawSeek(ctx, r, T, t, col) {
+    const s = pixelSprite(94, T.Ns);
+    const bushY = R(r.y + r.h * 0.62), gx = R(r.x + r.w * 0.58);
+    // Gengar peeks up from behind the bush every few seconds
+    const P = 180, ph = t % P;
+    const up = ph < 40 ? 0 : ph < 60 ? ease((ph - 40) / 20) : ph < 130 ? 1 : ph < 150 ? 1 - ease((ph - 130) / 20) : 0;
+    const br = clamp(R(r.h * 0.11), 5, 14);
+    if (s) ctx.drawImage(s.img, R(gx - s.w / 2), bushY - br - R(s.h * (0.22 + 0.6 * up)) + R(Math.sin(t / 9) * up));
+    // bush: overlapping leafy puffs (wide enough to hide the peeker)
+    const bw = Math.max(R(r.w * 0.34), R(((s ? s.w : 30) + 8) / 1.2));
+    const puffs = [[-0.9, 0.2], [-0.45, -0.25], [0, -0.4], [0.45, -0.25], [0.9, 0.2]];
+    for (const pass of [0, 1, 2]) for (const [ox, oy] of puffs) {
+      const px = R(gx + ox * bw * 0.6), py = R(bushY + br * 0.6 + oy * br);
+      if (pass === 0) ellipse(ctx, px, py, br + 1, br + 1, PAL.ink);
+      else if (pass === 1) ellipse(ctx, px, py, br, br, '#40c057');
+      else { ellipse(ctx, px - 1, py - 1, R(br * 0.6), R(br * 0.5), '#69db7c'); ctx.fillStyle = '#b2f2bb'; ctx.fillRect(px - R(br * 0.4), py - R(br * 0.5), 2, 1); }
+    }
+    ctx.fillStyle = '#40c057'; ctx.fillRect(R(gx - bw * 0.6), bushY + br, R(bw * 1.2), r.y + r.h - bushY - br);
+    ctx.fillStyle = shade('#40c057', 0.15); ctx.fillRect(R(gx - bw * 0.6), r.y + r.h - 4, R(bw * 1.2), 3);
+    // magnifying glass wanders and stops over the peeker
+    const lr = clamp(R(Math.min(r.w, r.h) * 0.14), 6, 18);
+    const k = up;
+    const wx = r.x + r.w * 0.26 + Math.sin(t / 40) * r.w * 0.1, wy = r.y + r.h * 0.38 + Math.sin(t / 23) * r.h * 0.1;
+    const tx = gx, ty = bushY - (s ? R(s.h * 0.45) : 10);
+    const mx = R(wx + (tx - wx) * k * 0.85), my = R(wy + (ty - wy) * k * 0.85);
+    ctx.fillStyle = PAL.ink;
+    for (let i = 0; i < R(lr * 1.1); i++) ctx.fillRect(mx + R(lr * 0.7) + i - 1, my + R(lr * 0.7) + i - 1, 4, 3);
+    ctx.fillStyle = '#a0703c';
+    for (let i = 1; i < R(lr * 1.1) - 1; i++) ctx.fillRect(mx + R(lr * 0.7) + i, my + R(lr * 0.7) + i, 2, 1);
+    ellipse(ctx, mx, my, lr + 1, lr + 1, PAL.ink);
+    ellipse(ctx, mx, my, lr, lr, '#ffd43b');
+    ctx.globalAlpha = 0.55; ellipse(ctx, mx, my, lr - 2, lr - 2, '#e7f5ff'); ctx.globalAlpha = 1;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(mx - R(lr * 0.5), my - R(lr * 0.4), 2, R(lr * 0.4)); ctx.fillRect(mx - R(lr * 0.35), my - R(lr * 0.55), R(lr * 0.3), 1);
+    if (k >= 1 && ph < 120 && ((t / 6) | 0) % 2) { drawStar(ctx, mx + lr + 3, my - lr, 0.6); drawStar(ctx, mx - lr - 2, my + 2, 0.6, '#ffc9de'); }
   }
   drawPuzzle(ctx, r, T, t, col) {
     const ps = T.ps, N = ps - 8, s = pixelSprite(1, N);
