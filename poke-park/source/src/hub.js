@@ -1,22 +1,29 @@
-// Hub: the park map — big title + four big tiles (2x2). Tap = squish + voice + go.
-// Decor: Pokémon friends on the hills (tap one -> it hops and says its name).
+// Hub: the park map — title 「遊樂園」 + seven big tiles (all games). Tap = squish + sfx + go. No voice here.
+// Layout picks the best grid for the screen: featured wide 我是誰 + 2-col rows on phones, 4+3 on wide screens.
+// Decor: Pokémon friends on the hills where there is room (tap one -> it hops).
 import { drawBg, drawTile, PAL, drawStar, drawIcon, drawBall, roundRect, shade, tint, mix } from './ui/kit.js';
 import { drawText, measure } from './ui/text.js';
 import { prepare, pixelSprite } from './core/poke.js';
 import { FX } from './ui/fx.js';
 
 const TILES = [
-  { key: 'color', label: '塗顏色', color: 'peach', voice: 'menu_color' },
-  { key: 'balls', label: '彩色球', color: 'sky', voice: 'menu_balls' },
-  { key: 'memory', label: '翻翻卡', color: 'mint', voice: 'menu_memory' },
-  { key: 'guess', label: '我是誰', color: 'lavender', voice: 'menu_guess' },
+  { key: 'guess', label: '我是誰', color: 'lavender' },
+  { key: 'color', label: '塗顏色', color: 'peach' },
+  { key: 'balls', label: '彩色球', color: 'sky' },
+  { key: 'memory', label: '翻翻卡', color: 'mint' },
+  { key: 'mahjong', label: '小小麻將', color: 'lemon' },
+  { key: 'puzzle', label: '拼圖', color: 'rose' },
+  { key: 'bubbles', label: '泡泡', color: 'sky2' },
 ];
-const TITLE = '寶可夢遊樂園';
-const TITLE_COLS = ['#ff6b6b', '#ffa94d', '#fcc419', '#51cf66', '#4dabf7', '#b197fc'];
-const FRIENDS = [393, 702, 235, 133, 39];
+const TILE_COL = { sky2: '#d3f9d8' };
+const TITLE = '遊樂園';
+const TITLE_COLS = ['#ff6b6b', '#fcc419', '#4dabf7'];
+const FRIENDS = [393, 702, 235, 133, 39, 54];
+const LAYOUTS = [['w', 2, 2, 2], ['w', 3, 3], [4, 3], [3, 4]];
 const R = Math.round;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (k) => k * k * (3 - 2 * k);
+const colOf = (t) => TILE_COL[t.color] || PAL[t.color];
 
 function mk(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 // colouring-book version of a sprite: ink lines stay, everything else becomes paper white
@@ -40,58 +47,82 @@ function lineArt(s, key) {
   return c;
 }
 
+
 export class Hub {
   constructor(app) {
-    this.app = app; this.fx = new FX(); this.press = [0, 0, 0, 0]; this.down = -1; this.leaving = -1; this.t = 0;
-    this.rects = []; this.friends = []; this.went = false;
+    this.app = app; this.fx = new FX(); this.press = TILES.map(() => 0); this.down = -1; this.leaving = -1; this.t = 0;
+    this.rects = []; this.friends = []; this.went = false; this.pics = new Map();
   }
-  enter() {
-    const a = this.app;
-    a.bgm('park');
-    a.preload(TILES.map((t) => t.voice).concat(['hello']));
-  }
+  enter() { this.app.bgm('park'); }
   exit() {}
   resize(W, H) {
-    const a = this.app, CW = a.CW, x0 = a.x0;
-    const gap = clamp(R(CW * 0.045), 8, 14);
-    const tw = Math.floor((CW - gap * 3) / 2);
-    const bottom = clamp(R(H * 0.05), 8, 40);
-    let sc = CW >= 236 ? 3 : 2;
-    let titleH = 14 * sc + 6;
-    let avail = H - a.safeTop - titleH - 10 - bottom;
-    let th = Math.min(R(tw * 1.16), Math.floor((avail - gap) / 2));
-    if (th < tw * 0.98 && sc === 3) { sc = 2; titleH = 14 * sc + 6; avail = H - a.safeTop - titleH - 10 - bottom; th = Math.min(R(tw * 1.16), Math.floor((avail - gap) / 2)); }
-    th = Math.max(70, th);
-    const G = titleH + 10 + th * 2 + gap;
-    const top = a.safeTop + Math.max(0, R((H - a.safeTop - bottom - G) * 0.42)) - (sc === 3 ? 0 : 6);
-    this.sc = sc;
-    this.titleY = Math.max(a.safeTop - (sc === 3 ? 0 : 8), top);
-    const gy = this.titleY + titleH + 10;
-    this.rects = TILES.map((t, i) => ({ x: x0 + gap + (i % 2) * (tw + gap), y: gy + ((i / 2) | 0) * (th + gap), w: tw, h: th }));
-    // icon window inside a tile (approximation of drawTile's inner rect minus label)
-    const iw = tw - 12, ih = th - 5 - 12 - 30;
-    this.Ns = clamp(Math.min(iw - 14, ih - 6), 28, 80) & ~1;
-    this.Nc = clamp(R(Math.min((iw - 16) * 0.42, ih * 0.62) - 8), 16, 48);
-    for (const id of [25, 4]) prepare(id, [this.Ns]);
-    prepare(393, [this.Nc]);
-    // friends on the hill below the tiles (only where there is room)
-    const tilesBottom = gy + th * 2 + gap;
-    const room = H - tilesBottom;
+    const a = this.app;
+    const gap = clamp(R(Math.min(W, H) * 0.04), 8, 14);
+    const sc = H >= 560 ? 4 : H >= 430 || (W > H * 1.3 && H >= 380) ? 3 : 2;
+    this.sc = sc; this.titleY = sc >= 3 ? 8 : 6;
+    const AT = this.titleY + 14 * sc + 6, AB = H - clamp(R(H * 0.03), 6, 20);
+    const AW = W - gap * 2, AH = AB - AT;
+    // pick the grid with the biggest tiles
+    let best = null;
+    for (const L of LAYOUTS) {
+      const C = Math.max(...L.filter((n) => n !== 'w')), Rw = L.filter((n) => n === 'w').length, Rn = L.length - Rw;
+      const hRow = (AH - gap * (L.length - 1)) / (Rn + 0.78 * Rw);
+      const w = Math.min((AW - gap * (C - 1)) / C, hRow / 0.8, 156), h = Math.min(hRow, w * 1.2);
+      const score = Math.min(w, h) + w * h * 1e-4;
+      if (!best || score > best.score + 0.5) best = { L, C, w: Math.floor(w), h: Math.floor(h), score };
+    }
+    const { L, C, w, h } = best;
+    const wh = Math.max(56, R(h * 0.78));
+    const gridW = C * w + (C - 1) * gap;
+    const G = L.reduce((s, n) => s + (n === 'w' ? wh : h), 0) + gap * (L.length - 1);
+    let y = AT + Math.max(0, R((AH - G) * 0.4));
+    const gx = R((W - gridW) / 2);
+    this.rects = [];
+    let i = 0;
+    for (const n of L) {
+      if (n === 'w') { this.rects.push({ x: gx, y, w: gridW, h: wh, wide: true }); i++; y += wh + gap; continue; }
+      const rw = n * w + (n - 1) * gap, rx = R((W - rw) / 2);
+      for (let k = 0; k < n && i < TILES.length; k++, i++) this.rects.push({ x: rx + k * (w + gap), y, w, h });
+      y += h + gap;
+    }
+    // per-tile content boxes (mirror drawTile's inner rect) + sprite sizes
+    this.rects.forEach((r, i) => {
+      const iw = r.w - 12, ih = r.h - 5 - 12;
+      if (r.wide) {
+        r.ls = ih >= 70 ? 3 : 2; r.lw = measure(TILES[i].label, r.ls) + 12;
+        r.ww = iw - r.lw; r.wh = ih;
+      } else {
+        r.ls = r.h >= 112 ? 2 : 1; r.lh = r.ls === 2 ? 30 : 17;
+        r.ww = iw; r.wh = ih - r.lh;
+      }
+      r.N = clamp(Math.min(r.ww - 14, r.wh - 6), 24, 84) & ~1;
+      r.Ns = clamp(R(r.N * 0.78), 20, 64) & ~1;
+      r.Nc = clamp(R(Math.min((r.ww - 16) * 0.42, r.wh * 0.62) - 8), 14, 48);
+      r.ps = clamp(Math.min(r.ww - 24, r.wh - 8), 28, 90) & ~1;
+      const key = TILES[i].key;
+      if (key === 'guess') { prepare(4, [r.N]); prepare(25, [r.Ns]); prepare(7, [r.Ns]); }
+      if (key === 'color') prepare(25, [r.N]);
+      if (key === 'memory') prepare(393, [r.Nc]);
+      if (key === 'puzzle') prepare(1, [r.ps - 8]);
+    });
+    // friends on the hills (only where there is room)
+    const bottom = Math.max(...this.rects.map((r) => r.y + r.h));
     this.friends = [];
-    const FN = clamp(R(Math.min(room * 0.5, CW * 0.15)), 24, 44);
-    this.FN = FN;
     const slots = [];
-    if (room >= FN + 14) {
-      const n = CW >= 260 ? 3 : 2;
-      for (let i = 0; i < n; i++) slots.push({ x: x0 + R(CW * ((i + 0.5) / n + (i - (n - 1) / 2) * 0.04)), y: tilesBottom + R(room * 0.5 + FN * 0.4) });
+    const room = H - bottom;
+    let FN = clamp(R(Math.min(room * 0.55, W * 0.14)), 24, 44);
+    if (room >= 46) {
+      const n = gridW >= 260 ? 3 : 2;
+      for (let k = 0; k < n; k++) slots.push({ x: gx + R(gridW * ((k + 0.5) / n)), y: bottom + R(room * 0.5 + FN * 0.45) });
     }
-    const nBottom = slots.length;
-    if (W - CW >= 160) { // landscape / wide: friends on both sides
-      const sw = (W - CW) / 2;
-      slots.push({ x: R(sw * 0.45), y: R(H * 0.9) }, { x: W - R(sw * 0.45), y: R(H * 0.9) }, { x: R(sw * 0.78), y: R(H * 0.82) }, { x: W - R(sw * 0.8), y: R(H * 0.83) });
+    const side = gx;
+    if (side >= 70) {
+      if (!slots.length) FN = clamp(R(side * 0.42), 28, 44);
+      slots.push({ x: R(side * 0.42), y: R(H * 0.9) }, { x: W - R(side * 0.42), y: R(H * 0.92) });
+      if (side >= 110) slots.push({ x: R(side * 0.75), y: R(H * 0.8) }, { x: W - R(side * 0.78), y: R(H * 0.81) });
     }
-    if (W - CW >= 160 && !nBottom) this.FN = 40;
-    slots.forEach((s, i) => { const id = FRIENDS[i % FRIENDS.length]; prepare(id, [this.FN]); this.friends.push({ id, x: s.x, y: Math.min(H - 4, s.y), hop: 0, ph: i * 1.7, flip: i % 2 === 1 }); });
+    this.FN = FN;
+    slots.forEach((s, k) => { const id = FRIENDS[k % FRIENDS.length]; prepare(id, [FN]); this.friends.push({ id, x: s.x, y: Math.min(H - 4, s.y), hop: 0, ph: k * 1.7, flip: k % 2 === 1 }); });
   }
   hit(x, y) { return this.rects.findIndex((r) => x >= r.x - 4 && x <= r.x + r.w + 4 && y >= r.y - 4 && y <= r.y + r.h + 4); }
   hitFriend(x, y) {
@@ -104,17 +135,14 @@ export class Hub {
     for (const e of events) {
       if (this.leaving >= 0) break;
       if (e.t === 'down') {
-        this.down = this.hit(e.x, e.y); this.downId = e.id;
-        if (this.down >= 0) { a.sfx('pick'); const r = this.rects[this.down]; this.fx.sparkle(e.x, e.y, 3, 8); this.fx.ring(e.x, e.y, 14, '#ffffff', 16); }
+        this.down = this.hit(e.x, e.y);
+        if (this.down >= 0) { a.sfx('pick'); this.fx.sparkle(e.x, e.y, 3, 8); this.fx.ring(e.x, e.y, 14, '#ffffff', 16); }
         else {
           const f = this.hitFriend(e.x, e.y);
-          if (f >= 0 && this.friends[f].hop <= 0) {
-            const fr = this.friends[f]; fr.hop = 1; a.sfx('pop'); a.say('p:' + fr.id);
-            this.fx.hearts(fr.x, fr.y - this.FN, 3);
-          } else this.fx.sparkle(e.x, e.y, 2, 6);
+          if (f >= 0 && this.friends[f].hop <= 0) { const fr = this.friends[f]; fr.hop = 1; a.sfx('pop'); this.fx.hearts(fr.x, fr.y - this.FN, 3); }
+          else this.fx.sparkle(e.x, e.y, 2, 6);
         }
       }
-      if (e.t === 'up' && this.down >= 0 && e.id !== this.downId) continue;
       if (e.t === 'up' && this.down >= 0) {
         const i = this.hit(e.x, e.y);
         if (i === this.down) {
@@ -122,31 +150,30 @@ export class Hub {
           const r = this.rects[i];
           this.fx.burst(r.x + r.w / 2, r.y + r.h / 2, 30); this.fx.stars(r.x + r.w / 2, r.y + r.h / 2, 8);
           this.fx.ring(r.x + r.w / 2, r.y + r.h / 2, Math.max(r.w, r.h) * 0.7, '#fff7c2', 24);
-          a.sfx('select'); a.say(TILES[i].voice);
+          a.sfx('select');
         }
         this.down = -1;
       }
-      if (e.t === 'cancel' && e.id === this.downId) this.down = -1;
+      if (e.t === 'cancel') this.down = -1;
     }
-    for (let i = 0; i < 4; i++) { const target = i === this.down || i === this.leaving ? 1 : 0; this.press[i] += (target - this.press[i]) * Math.min(1, 0.45 * dt); }
+    for (let i = 0; i < TILES.length; i++) { const target = i === this.down || i === this.leaving ? 1 : 0; this.press[i] += (target - this.press[i]) * Math.min(1, 0.45 * dt); }
     for (const f of this.friends) if (f.hop > 0) f.hop = Math.max(0, f.hop - dt / 40);
     if (this.leaving >= 0) {
       this.leaveT += dt;
       if (this.leaveT > 22 && !this.went) {
         this.went = true;
         const k = TILES[this.leaving].key;
-        if (k === 'guess') { this.app.openGuessGame(); setTimeout(() => { this.leaving = -1; this.went = false; }, 1500); }
-        else this.app.go(k);
+        const back = () => setTimeout(() => { this.leaving = -1; this.went = false; }, 1500);
+        if (k === 'guess') { a.openGuessGame(); back(); }
+        else if (k === 'mahjong') { a.openMahjong && a.openMahjong(); back(); }
+        else a.go(k);
       }
     }
-    // ambient sparkles on tiles + title
-    if (((this.t / 34) | 0) !== (((this.t - dt) / 34) | 0) && this.rects.length) {
-      const r = this.rects[(Math.random() * 4) | 0];
+    if (((this.t / 30) | 0) !== (((this.t - dt) / 30) | 0) && this.rects.length) {
+      const r = this.rects[(Math.random() * this.rects.length) | 0];
       this.fx.sparkle(r.x + 8 + Math.random() * (r.w - 16), r.y + 8 + Math.random() * r.h * 0.6, 1, 2);
     }
-    if (((this.t / 70) | 0) !== (((this.t - dt) / 70) | 0) && this.tw) {
-      this.fx.sparkle(this.app.W / 2 + (Math.random() - 0.5) * this.tw, this.titleY + Math.random() * 14 * this.sc, 1, 2);
-    }
+    if (((this.t / 70) | 0) !== (((this.t - dt) / 70) | 0) && this.tw) this.fx.sparkle(this.app.W / 2 + (Math.random() - 0.5) * this.tw, this.titleY + Math.random() * 14 * this.sc, 1, 2);
     this.fx.update(dt);
   }
   draw(ctx) {
@@ -156,19 +183,20 @@ export class Hub {
     for (const f of this.friends) this.drawFriend(ctx, f, t);
     TILES.forEach((tile, i) => {
       const r = this.rects[i];
+      if (!r) return;
       const bob = this.leaving === i || this.press[i] > 0.1 ? 0 : R(Math.sin(t / 34 + i * 1.6) * 1.5);
-      const col = PAL[tile.color];
+      const col = colOf(tile);
       const inner = drawTile(ctx, r.x, r.y + bob, r.w, r.h, { color: col, press: this.press[i], hl: this.leaving === i });
-      // icon window (inset)
-      const lh = 30;
-      const wx = inner.x, wy = inner.y, ww = inner.w, wh = inner.h - lh;
+      const wx = inner.x, wy = inner.y, ww = r.wide ? inner.w - r.lw : inner.w, wh = r.wide ? inner.h : inner.h - r.lh;
       roundRect(ctx, wx, wy, ww, wh, 6, shade(col, 0.22));
       roundRect(ctx, wx, wy + 1, ww, wh - 1, 6, tint(col, 0.55));
       roundRect(ctx, wx + 1, wy + 2, ww - 2, wh - 3, 5, tint(col, 0.72));
       ctx.save(); ctx.beginPath(); ctx.rect(wx + 1, wy + 1, ww - 2, wh - 2); ctx.clip();
-      this.drawIcon(ctx, tile.key, { x: wx, y: wy, w: ww, h: wh }, t + i * 37, col);
+      this.drawIcon(ctx, tile.key, { x: wx, y: wy, w: ww, h: wh, wide: r.wide }, r, t + i * 37, col);
       ctx.restore();
-      drawText(ctx, tile.label, R(inner.x + inner.w / 2), inner.y + inner.h - lh + 4, { scale: 2, align: 'center', color: PAL.white, outline: PAL.ink, shadow: shade(col, 0.35) });
+      const lo = { scale: r.ls, align: 'center', color: PAL.white, outline: PAL.ink, shadow: shade(col, 0.35) };
+      if (r.wide) drawText(ctx, tile.label, R(wx + ww + r.lw / 2 + 2), R(inner.y + inner.h / 2 - 6 * r.ls), lo);
+      else drawText(ctx, tile.label, R(inner.x + inner.w / 2), inner.y + inner.h - r.lh + (r.ls === 2 ? 4 : 3), lo);
     });
     this.fx.draw(ctx);
   }
@@ -177,33 +205,28 @@ export class Hub {
     const w = measure(TITLE, sc); this.tw = w;
     let x = R(a.W / 2 - w / 2), i = 0;
     for (const ch of TITLE) {
-      const ph = t / 14 - i * 0.75;
-      const dy = R(Math.sin(ph) * 2 * (sc / 3 + 0.4));
+      const dy = R(Math.sin(t / 14 - i * 0.9) * (sc >= 3 ? 2 : 1));
       drawText(ctx, ch, x, this.titleY + dy, { scale: sc, color: TITLE_COLS[i % TITLE_COLS.length], outline: PAL.ink, shadow: '#b0806a' });
       x += measure(ch, sc); i++;
     }
-    // little stars at both ends
-    const s1 = Math.sin(t / 20) > 0 ? 1 : 0;
-    if (w + 24 > a.CW) return;
-    drawStar(ctx, R(a.W / 2 - w / 2) - 7, this.titleY + 4 * sc - s1, 0.6);
-    drawStar(ctx, R(a.W / 2 + w / 2) + 6, this.titleY + 9 * sc + s1, 0.6, '#ffc9de');
+    const s1 = Math.sin(t / 20) > 0 ? 1 : 0, big = sc >= 3 ? 1 : 0.6;
+    drawStar(ctx, R(a.W / 2 - w / 2) - 10 - sc, this.titleY + 5 * sc - s1, big);
+    drawStar(ctx, R(a.W / 2 + w / 2) + 9 + sc, this.titleY + 8 * sc + s1, big, '#ffc9de');
   }
   drawFriend(ctx, f, t) {
     const s = pixelSprite(f.id, this.FN);
     if (!s) return;
     const hop = f.hop > 0 ? Math.sin(f.hop * Math.PI) * 14 : Math.max(0, Math.sin(t / 26 + f.ph)) * (((t / 26 + f.ph) / 6.28 | 0) % 3 === 0 ? 3 : 0);
     const x = R(f.x - s.w / 2), y = R(f.y - s.h - hop);
-    // shadow
     const sw = R(s.w * 0.6 - hop * 0.6);
     ctx.fillStyle = 'rgba(40,90,50,0.22)'; ctx.fillRect(R(f.x - sw / 2), R(f.y) - 2, sw, 3); ctx.fillRect(R(f.x - sw / 2) + 2, R(f.y) - 3, sw - 4, 5);
     if (f.flip) { ctx.save(); ctx.translate(x + s.w, y); ctx.scale(-1, 1); ctx.drawImage(s.img, 0, 0); ctx.restore(); }
     else ctx.drawImage(s.img, x, y);
   }
-  drawIcon(ctx, key, r, t, col) {
+  drawIcon(ctx, key, r, T, t, col) {
     const cx = R(r.x + r.w / 2), cy = R(r.y + r.h / 2);
     if (key === 'color') {
-      const N = this.Ns, s = pixelSprite(25, N);
-      // paint splats in the corners
+      const N = T.N, s = pixelSprite(25, N);
       splat(ctx, r.x + 9, r.y + r.h - 10, 4, '#ff8787'); splat(ctx, r.x + r.w - 10, r.y + 10, 3, '#74c0fc'); splat(ctx, r.x + r.w - 14, r.y + r.h - 8, 2, '#8ce99a');
       if (!s) return;
       const P = 260, ph = t % P;
@@ -215,60 +238,126 @@ export class Hub {
       if (cw > 0) ctx.drawImage(s.img, 0, 0, cw, s.h, x0, y0, cw, s.h);
       if (ph >= 170 && ph < 240 && ((t / 8) | 0) % 2 === 0) { drawStar(ctx, x0 + s.w - 4, y0 + 4, 0.6); drawStar(ctx, x0 + 6, y0 + s.h - 10, 0.6, '#ffc9de'); }
       if (ph >= 30 && ph < 175) {
-        // brush rides along the wipe edge
         const by = y0 + R(s.h * (0.3 + 0.4 * (0.5 + 0.5 * Math.sin(t / 6))));
-        drawIcon(ctx, 'brush', x0 + cw + 6, by - 6, PAL.brown, 2);
+        drawIcon(ctx, 'brush', x0 + cw + 6, by - 6, PAL.brown, N >= 44 ? 2 : 1);
       }
-      if (ph > 240) { // fade back to blank page
-        ctx.globalAlpha = (ph - 240) / 20; ctx.drawImage(la, x0, y0); ctx.globalAlpha = 1;
-      }
+      if (ph > 240) { ctx.globalAlpha = (ph - 240) / 20; ctx.drawImage(la, x0, y0); ctx.globalAlpha = 1; }
     } else if (key === 'balls') {
       const floor = r.y + r.h - 9;
       ctx.fillStyle = tint(col, 0.35); ctx.fillRect(r.x + 1, floor + 1, r.w - 2, r.h);
       ctx.fillStyle = tint(col, 0.15); ctx.fillRect(r.x + 1, floor + 1, r.w - 2, 1);
       const cols = ['#ff6b6b', '#fcc419', '#4dabf7', '#51cf66', '#f783ac'];
-      const n = r.w > 100 ? 4 : 3, br = clamp(R(r.w / (n * 3.2)), 6, 12);
+      const n = r.w > 100 ? 4 : 3, br = clamp(R(Math.min(r.w / (n * 3.2), r.h / 6)), 5, 12);
       for (let i = 0; i < n; i++) {
-        const per = 52 + i * 9, ph = ((t + i * 23) % per) / per;    // 0..1 bounce cycle
+        const per = 52 + i * 9, ph = ((t + i * 23) % per) / per;
         const hgt = Math.min(r.h - br * 2 - 14, 46) * (1 - i * 0.12);
-        const y = 4 * ph * (1 - ph);                                   // parabola
+        const y = 4 * ph * (1 - ph);
         const sq = ph < 0.08 || ph > 0.92 ? 0.8 : 1;
         const bx = R(r.x + r.w * ((i + 0.5) / n)), by = R(floor - br * sq - y * hgt);
-        const shw = R(br * (1.2 - y * 0.6));
-        ellipse(ctx, bx, floor + 1, shw, 1, shade(col, 0.18 + (1 - y) * 0.1));
+        ellipse(ctx, bx, floor + 1, R(br * (1.2 - y * 0.6)), 1, shade(col, 0.18 + (1 - y) * 0.1));
         drawBall(ctx, bx, by, br, cols[i % cols.length], sq);
       }
     } else if (key === 'memory') {
-      const ch = clamp(r.h - 14, 24, 76), cw = R(Math.min(ch * 0.74, (r.w - 18) / 2));
+      const ch = clamp(r.h - 12, 22, 76), cw = R(Math.min(ch * 0.74, (r.w - 18) / 2));
       const gapc = R(cw * 0.22);
       const lx = cx - R(cw / 2 + gapc / 2) - R(cw / 2), rx = cx + R(gapc / 2);
       card(ctx, lx, cy - (ch >> 1), cw, ch, 1, null, t, col);
-      // right card flips: back 80f -> flip 16f -> front 90f -> flip 16f
-      const P = 202, ph = (t * 1) % P;
+      const P = 202, ph = t % P;
       let sx, front;
       if (ph < 80) { sx = 1; front = false; } else if (ph < 96) { const k = (ph - 80) / 16; sx = Math.abs(Math.cos(k * Math.PI)); front = k > 0.5; }
       else if (ph < 186) { sx = 1; front = true; } else { const k = (ph - 186) / 16; sx = Math.abs(Math.cos(k * Math.PI)); front = k <= 0.5; }
-      const lift = ph >= 80 && ph < 96 || ph >= 186 ? 3 : 0;
-      card(ctx, rx, cy - (ch >> 1) - lift, cw, ch, sx, front ? pixelSprite(393, this.Nc) : null, t, col, front);
+      const lift = (ph >= 80 && ph < 96) || ph >= 186 ? 3 : 0;
+      card(ctx, rx, cy - (ch >> 1) - lift, cw, ch, sx, front ? pixelSprite(393, T.Nc) : null, t, col, front);
       if (front && ph < 120 && ((t / 6) | 0) % 2) drawStar(ctx, rx + cw - 2, cy - (ch >> 1) - 2, 0.6);
     } else if (key === 'guess') {
-      const s = pixelSprite(4, this.Ns);
-      // spotlight
-      const sr = R(Math.min(r.w, r.h) * 0.42);
-      ellipse(ctx, cx, cy + 2, sr + 3, R(sr * 0.95) + 3, tint(col, 0.85));
-      ellipse(ctx, cx, cy + 2, sr, R(sr * 0.95), '#ffffff');
-      ellipse(ctx, cx, r.y + r.h - 8, R(sr * 0.8), 3, mix(col, '#7a3f3a', 0.15));
-      if (s) {
-        const P = 220, ph = t % P;
+      const sr = R(Math.min(r.w, r.h * 1.1) * 0.42);
+      const spot = (x, n) => {
+        ellipse(ctx, x, cy + 2, n + 3, R(n * 0.95) + 3, tint(col, 0.85));
+        ellipse(ctx, x, cy + 2, n, R(n * 0.95), '#ffffff');
+        ellipse(ctx, x, r.y + r.h - 6, R(n * 0.8), 2, mix(col, '#7a3f3a', 0.15));
+      };
+      const sil = (id, N, x, i) => {
+        const s = pixelSprite(id, N);
+        if (!s) return;
+        const P = 220, ph = (t + i * 73) % P;
         const jump = ph > 190 ? Math.sin(((ph - 190) / 30) * Math.PI) * 6 : 0;
-        const x0 = cx - (s.w >> 1), y0 = R(cy - (s.h >> 1) + 2 - jump + Math.sin(t / 18) * 1);
+        const x0 = R(x - s.w / 2), y0 = R(cy - s.h / 2 + 2 - jump + Math.sin(t / 18 + i) * 1);
         if (ph > 190) ctx.drawImage(s.rim, x0 - 1, y0 - 1);
         ctx.drawImage(s.sil, x0, y0);
+      };
+      if (r.wide && r.w > r.h * 1.9) {
+        const sx1 = R(r.x + r.w * 0.2), sx3 = R(r.x + r.w * 0.8);
+        spot(cx, sr); sil(25, T.Ns, sx1, 1); sil(7, T.Ns, sx3, 2); sil(4, T.N, cx, 0);
+      } else { spot(cx, sr); sil(4, T.N, cx, 0); }
+      const qs = r.h >= 50 ? 2 : 1;
+      drawText(ctx, '?', R(r.x + r.w - 7 - 4 * qs), R(r.y + 6 - Math.abs(Math.sin(t / 16)) * 3), { scale: qs, align: 'center', color: '#ffd43b', outline: PAL.ink });
+      drawText(ctx, '?', R(r.x + 10), R(r.y + r.h * 0.4 + Math.sin(t / 13) * 2), { scale: 1, align: 'center', color: '#ffffff', outline: PAL.ink });
+    } else if (key === 'mahjong') {
+      const mw = clamp(Math.min(R((r.w - 16) / 2.5), R((r.h - 12) / 1.42)), 12, 58), mh = R(mw * 1.32);
+      const P = 170, ph = t % P;
+      const k = ph < 70 ? 0 : ph < 88 ? ease((ph - 70) / 18) : ph < 140 ? 1 : 1 - ease((ph - 140) / 30);
+      const gapm = R(mw * 0.35 * (1 - k)) + 1;
+      const tx = cx - mw - (gapm >> 1), ty = cy - (mh >> 1) - 1;
+      const b1 = k > 0 ? 0 : R(Math.sin(t / 15) * 1.5), b2 = k > 0 ? 0 : R(Math.sin(t / 15 + 2) * 1.5);
+      mjTile(ctx, tx, ty + b1, mw, mh, 'dots2');
+      mjTile(ctx, tx + mw + gapm, ty + b2, mw, mh, 'bird');
+      if (k >= 1 && ph < 130 && ((t / 6) | 0) % 2) { drawStar(ctx, tx - 2, ty, 0.6); drawStar(ctx, tx + mw * 2 + gapm + 2, ty + mh - 4, 0.6, '#ffc9de'); }
+    } else if (key === 'puzzle') {
+      this.drawPuzzle(ctx, r, T, t, col);
+    } else if (key === 'bubbles') {
+      const cols = ['#f783ac', '#4dabf7', '#fcc419', '#51cf66', '#b197fc', '#ff922b'];
+      const n = r.w > 90 ? 6 : 5, base = clamp(R(Math.min(r.w, r.h) / 9), 4, 11);
+      for (let i = 0; i < n; i++) {
+        const per = 150 + i * 23, ph = ((t + per * [0.1, 0.62, 0.35, 0.85, 0.2, 0.5][i]) % per) / per;
+        const rr = R(base * (0.7 + ((i * 37) % 10) / 18));
+        const bx = R(r.x + r.w * ((i + 0.5) / n) + Math.sin(t / 20 + i * 2) * 3);
+        const by = R(r.y + r.h - rr - 3 - ph * (r.h - rr * 2 - 8));
+        if (ph > 0.86) { // pop!
+          const q = (ph - 0.86) / 0.14, pr = R(rr + q * rr);
+          ctx.fillStyle = cols[i % cols.length];
+          for (let j = 0; j < 8; j++) { const an = (j / 8) * 6.283; ctx.fillRect(R(bx + Math.cos(an) * pr), R(by + Math.sin(an) * pr), q < 0.5 ? 2 : 1, q < 0.5 ? 2 : 1); }
+          if (q < 0.4) drawStar(ctx, bx, by, 0.6);
+          continue;
+        }
+        bubble(ctx, bx, by, rr, cols[i % cols.length]);
       }
-      const qy = R(r.y + 6 + Math.abs(Math.sin(t / 16)) * -4 + 4);
-      drawText(ctx, '?', R(r.x + r.w - 14), qy, { scale: 2, align: 'center', color: '#ffd43b', outline: PAL.ink });
-      drawText(ctx, '?', R(r.x + 12), R(r.y + r.h * 0.42 + Math.sin(t / 13) * 2), { scale: 1, align: 'center', color: '#ffffff', outline: PAL.ink });
     }
+  }
+  drawPuzzle(ctx, r, T, t, col) {
+    const ps = T.ps, N = ps - 8, s = pixelSprite(1, N);
+    const key = ps + ':' + (s ? 1 : 0);
+    let pic = this.pics.get(key);
+    if (!pic) {
+      pic = mk(ps, ps); const g = pic.getContext('2d');
+      g.fillStyle = '#cfe9ff'; g.fillRect(0, 0, ps, ps);
+      g.fillStyle = '#e6f4ff'; g.fillRect(0, 0, ps, R(ps * 0.3));
+      g.fillStyle = '#a6e4b3'; g.fillRect(0, R(ps * 0.74), ps, ps); g.fillStyle = '#c8f2d1'; g.fillRect(0, R(ps * 0.74), ps, 1);
+      if (s) g.drawImage(s.img, R((ps - s.w) / 2), R((ps - s.h) / 2) + 2);
+      this.pics.set(key, pic);
+    }
+    const x0 = R(r.x + (r.w - ps) / 2) - (r.w - ps > 30 ? 8 : 0), y0 = R(r.y + (r.h - ps) / 2), hp = ps >> 1;
+    roundRect(ctx, x0 - 1, y0 - 1, ps + 2, ps + 4, 2, 'rgba(74,44,42,0.18)');
+    ctx.fillStyle = PAL.ink; ctx.fillRect(x0 - 1, y0 - 1, ps + 2, ps + 2);
+    ctx.drawImage(pic, 0, 0, ps, hp, x0, y0, ps, hp);
+    ctx.drawImage(pic, 0, hp, hp, ps - hp, x0, y0 + hp, hp, ps - hp);
+    // hole for the missing piece
+    ctx.fillStyle = '#a9cdec'; ctx.fillRect(x0 + hp, y0 + hp, ps - hp, ps - hp);
+    ctx.fillStyle = '#8fb8de';
+    for (let i = 0; i < ps - hp; i += 3) { ctx.fillRect(x0 + hp + i, y0 + hp, 1, 1); ctx.fillRect(x0 + hp, y0 + hp + i, 1, 1); }
+    // seams + knobs
+    ctx.fillStyle = 'rgba(74,44,42,0.35)'; ctx.fillRect(x0 + hp, y0, 1, hp); ctx.fillRect(x0, y0 + hp, hp, 1);
+    knob(ctx, x0 + hp, y0 + (hp >> 1), 'v'); knob(ctx, x0 + (hp >> 1), y0 + hp, 'h');
+    // the floating piece
+    const P = 200, ph = t % P;
+    const k = ph < 70 ? 0 : ph < 100 ? ease((ph - 70) / 30) : ph < 170 ? 1 : 1 - ease((ph - 170) / 30);
+    const fx0 = Math.min(r.x + r.w - (ps - hp) - 3, x0 + hp + R(hp * 0.7)), fy0 = y0 + hp - R(hp * 0.55);
+    const px = R(fx0 + (x0 + hp - fx0) * k), py = R(fy0 + (y0 + hp - fy0) * k + (k === 0 ? Math.sin(t / 10) * 2 : 0));
+    if (k < 1) roundRect(ctx, px + 1, py + 3, ps - hp + 1, ps - hp + 1, 1, 'rgba(74,44,42,0.2)');
+    ctx.fillStyle = PAL.ink; ctx.fillRect(px - 1, py - 1, ps - hp + 2, ps - hp + 2);
+    ctx.drawImage(pic, hp, hp, ps - hp, ps - hp, px, py, ps - hp, ps - hp);
+    knob(ctx, px, py + ((ps - hp) >> 1), 'v', true); knob(ctx, px + ((ps - hp) >> 1), py, 'h', true);
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(px, py, ps - hp, 1);
+    if (k >= 1 && ph < 150 && ((t / 6) | 0) % 2) { drawStar(ctx, x0 + ps, y0 + hp, 0.6); drawStar(ctx, x0 + hp, y0 + ps, 0.6, '#ffc9de'); }
   }
 }
 
@@ -311,5 +400,60 @@ function card(ctx, x, y, w, h, sx, sp, t, col, front) {
       ctx.fillStyle = '#ffd0d0'; if (bw > 3) ctx.fillRect(bcx - R(bw * 0.5), bcy - R(br * 0.6), 2, 1);
       ellipse(ctx, bcx, bcy, Math.max(1, R(2 * k)) + 1, 2, PAL.ink); ctx.fillStyle = '#fff'; ctx.fillRect(bcx, bcy, 1, 1);
     }
+  }
+}
+function bubble(ctx, x, y, r, col) {
+  ellipse(ctx, x, y, r + 1, r + 1, shade(col, 0.15));
+  ellipse(ctx, x, y, r, r, col);
+  ellipse(ctx, x, y, r - 1, r - 1, tint(col, 0.72));
+  ellipse(ctx, x + R(r * 0.15), y + R(r * 0.15), Math.max(1, r - 3), Math.max(1, r - 3), tint(col, 0.82));
+  ctx.fillStyle = '#ffffff';
+  const h = Math.max(1, R(r / 3));
+  ctx.fillRect(x - R(r * 0.55), y - R(r * 0.35), 1, h + 1); ctx.fillRect(x - R(r * 0.4), y - R(r * 0.55), h + 1, 1);
+  ctx.fillRect(x + R(r * 0.35), y + R(r * 0.35), 1, 1);
+}
+// little jigsaw knob across a seam: 'v' = on a vertical seam, 'h' = on a horizontal one
+function knob(ctx, x, y, dir, out) {
+  ctx.fillStyle = out ? PAL.ink : 'rgba(74,44,42,0.35)';
+  if (dir === 'v') { ctx.fillRect(x - 2, y - 1, 1, 3); ctx.fillRect(x - 1, y - 2, 1, 1); ctx.fillRect(x - 1, y + 2, 1, 1); }
+  else { ctx.fillRect(x - 1, y - 2, 3, 1); ctx.fillRect(x - 2, y - 1, 1, 1); ctx.fillRect(x + 2, y - 1, 1, 1); }
+}
+const BIRD = [
+  '...rr....',
+  '..rrrr...',
+  '..rkrro..',
+  '...gg....',
+  '..gggg...',
+  '.ggGGgg..',
+  'ggGGGGgg.',
+  '.gGGGGg..',
+  '..gGGg...',
+  '..b..b...',
+  '.bb.bb...',
+];
+const BIRD_C = { r: '#f03e3e', o: '#ff922b', k: '#2b1d1c', g: '#40c057', G: '#2b8a3e', b: '#a0703c' };
+function mjTile(ctx, x, y, w, h, face) {
+  x = R(x); y = R(y);
+  roundRect(ctx, x + 1, y + 4, w, h + 2, 4, 'rgba(74,44,42,0.2)');
+  roundRect(ctx, x - 1, y - 1, w + 2, h + 6, 4, PAL.ink);
+  roundRect(ctx, x, y + 2, w, h + 3, 3, '#2fb380');           // green back
+  roundRect(ctx, x, y + 2, w, h + 1, 3, '#f3e3c3');           // ivory edge
+  roundRect(ctx, x, y, w, h, 3, '#fffaf0');                   // face
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(x + 3, y + 1, w - 6, 1);
+  ctx.fillStyle = '#f1e6cf'; ctx.fillRect(x + 2, y + h - 2, w - 4, 1);
+  const cx = x + (w >> 1), cy = y + (h >> 1);
+  if (face === 'dots2') {
+    const rr = Math.max(3, R(w * 0.24)), dy = R(h * 0.24);
+    const dot = (yy, ring) => {
+      ellipse(ctx, cx, yy, rr, rr, ring); ellipse(ctx, cx, yy, rr - 1, rr - 1, '#fffaf0');
+      ellipse(ctx, cx, yy, Math.max(1, rr - 2), Math.max(1, rr - 2), ring);
+      ellipse(ctx, cx, yy, Math.max(1, R(rr * 0.4)), Math.max(1, R(rr * 0.4)), '#f03e3e');
+      ctx.fillStyle = '#fff'; ctx.fillRect(cx - R(rr * 0.5), yy - R(rr * 0.6), 1, 1);
+    };
+    dot(cy - dy, '#1c7ed6'); dot(cy + dy, '#2f9e44');
+  } else {
+    const k = Math.max(1, Math.floor((w - 4) / 10)), bw = 9 * k, bh = BIRD.length * k;
+    const bx = cx - (bw >> 1) + k, by = cy - (bh >> 1);
+    BIRD.forEach((row, yy) => { for (let xx = 0; xx < row.length; xx++) { const c = BIRD_C[row[xx]]; if (c) { ctx.fillStyle = c; ctx.fillRect(bx + xx * k, by + yy * k, k, k); } } });
   }
 }

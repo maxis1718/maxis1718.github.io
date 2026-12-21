@@ -80,10 +80,11 @@ export function backFace(w, h, th) {
   });
 }
 
-export function frontFace(w, h, tint) {
-  return cached('f' + w + 'x' + h + tint, () => {
+export function frontFace(w, h, tint, plain) {
+  return cached('f' + w + 'x' + h + tint + (plain ? 'p' : ''), () => {
     const c = mk(w, h), g = c.getContext('2d');
     rr(g, 0, 0, w, h, 4, PAL.white);
+    if (plain) { rr(g, 2, 2, w - 4, h - 4, 3, tint); rr(g, 2, h - 4, w - 4, 2, 1, '#d6ecdc'); return c; }
     // soft stage under the Pokémon
     const gy = R(h * 0.8), rx = R(w * 0.4), ry = Math.max(3, R(h * 0.075));
     g.fillStyle = tint;

@@ -8,6 +8,8 @@ import { Hub } from './hub.js';
 import { ColorGame } from './games/color.js';
 import { BallGame } from './games/balls.js';
 import { MemoryGame } from './games/memory.js';
+import { PuzzleGame } from './games/puzzle.js';
+import { BubbleGame } from './games/bubbles.js';
 
 const store = {
   get(k) { try { return localStorage.getItem('pokepark.' + k); } catch (e) { return null; } },
@@ -23,7 +25,7 @@ voiceAPI.setEnabled(!audio.muted);
 voiceAPI.setDuck((on) => { try { audio.duck(on); } catch (e) {} });
 initClips(audio);
 
-const SCENES = { hub: Hub, color: ColorGame, balls: BallGame, memory: MemoryGame };
+const SCENES = { hub: Hub, color: ColorGame, balls: BallGame, memory: MemoryGame, puzzle: PuzzleGame, bubbles: BubbleGame };
 
 const app = {
   W: 0, H: 0, S: 1, t: 0,
@@ -44,6 +46,7 @@ const app = {
   go(name, opts) { transition.to = { name, opts }; transition.t = 0; transition.phase = 'out'; },
   home() { this.go('hub'); },
   openGuessGame() { try { window.location.href = '../guess-poke/'; } catch (e) {} },
+  openMahjong() { try { window.location.href = '../mahjong-kids/'; } catch (e) {} },
   // shared chrome rects (buffer px) — games keep these corners free
   chrome: { home: { x: 4, y: 4, w: 26, h: 26 }, mute: { x: 0, y: 4, w: 26, h: 26 } },
   safeTop: 34,
@@ -101,7 +104,12 @@ function filterChrome(evs) {
       if (inGame && inR(app.chrome.home, e.x, e.y)) { chrome.homeId = e.id ?? 'x'; chrome.homeHold = 0; continue; }
       if (inR(app.chrome.mute, e.x, e.y)) { chrome.muteId = e.id ?? 'x'; chrome.mutePress = 1; continue; }
     }
-    if ((e.t === 'up' || e.t === 'cancel') && (e.id ?? 'x') === chrome.homeId) { chrome.homeId = null; chrome.homeHold = 0; continue; }
+    if ((e.t === 'up' || e.t === 'cancel') && (e.id ?? 'x') === chrome.homeId) {
+      chrome.homeId = null; chrome.homeHold = 0;
+      // single tap goes home (parents: the hold felt like "not working")
+      if (e.t === 'up' && inR(app.chrome.home, e.x, e.y, 10) && transition.phase === 'none') { app.sfx('tap'); app.home(); }
+      continue;
+    }
     if ((e.t === 'up' || e.t === 'cancel') && (e.id ?? 'x') === chrome.muteId) {
       chrome.muteId = null; chrome.mutePress = 0;
       if (e.t === 'up' && inR(app.chrome.mute, e.x, e.y)) {
@@ -111,7 +119,7 @@ function filterChrome(evs) {
     }
     if (e.t === 'move' && (e.id ?? 'x') === chrome.homeId) {
       // finger slid off HOME: cancel the hold (a drag that merely started there must not quit the game)
-      if (!inR(app.chrome.home, e.x, e.y, 8)) { chrome.homeId = null; chrome.homeHold = 0; }
+      if (!inR(app.chrome.home, e.x, e.y, 14)) { chrome.homeId = null; chrome.homeHold = 0; }
       continue;
     }
     if (e.t === 'move' && (e.id ?? 'x') === chrome.muteId) continue;
@@ -123,7 +131,7 @@ function filterChrome(evs) {
 function update(dt) {
   app.t += dt;
   let evs = filterChrome(input.drain());
-  if (chrome.homeId !== null) { chrome.homeHold += dt; if (chrome.homeHold >= 36 && transition.phase === 'none') { chrome.homeId = null; chrome.homeHold = 0; app.sfx('tap'); app.home(); } }
+
   if (transition.phase !== 'none') {
     transition.t += dt;
     if (transition.phase === 'out' && transition.t >= 14) { setScene(transition.to.name, transition.to.opts); transition.phase = 'in'; transition.t = 0; }
@@ -135,7 +143,7 @@ function update(dt) {
 function draw() {
   ctx.imageSmoothingEnabled = false;
   try { app.scene.draw(ctx); } catch (e) { console.error(e); }
-  if (app.sceneName !== 'hub') drawIconButton(ctx, app.chrome.home.x, app.chrome.home.y, 26, 'home', { progress: chrome.homeHold / 36, press: chrome.homeId !== null ? 1 : 0 });
+  if (app.sceneName !== 'hub') drawIconButton(ctx, app.chrome.home.x, app.chrome.home.y, 26, 'home', { press: chrome.homeId !== null ? 1 : 0 });
   drawIconButton(ctx, app.chrome.mute.x, app.chrome.mute.y, 26, audio.muted ? 'sound_off' : 'sound_on', { press: chrome.mutePress });
   // circle-wipe transition
   if (transition.phase !== 'none') {

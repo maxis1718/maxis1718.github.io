@@ -61,3 +61,35 @@ export class Picker {
   }
   commit(ids) { this.hist.push(ids.slice()); if (this.hist.length > 2) this.hist.shift(); }
 }
+
+// ---------------------------------------------------------------- mahjong tiles
+// lv 0-1: 筒/條 1–3 only (very distinct); lv 2: 筒/條 1–9; lv 3: + 萬 and 字 (honours).
+const EASY = ['d1', 'd2', 'd3', 'b1', 'b2', 'b3'];
+const MID = [];
+for (const s of 'db') for (let i = 1; i <= 9; i++) MID.push(s + i);
+const HARD = MID.slice();
+for (let i = 1; i <= 9; i++) HARD.push('c' + i);
+HARD.push('wE', 'wS', 'wW', 'wN', 'rC', 'rF', 'rP');
+export class TilePicker {
+  constructor() { this.last = []; }
+  // n codes that look clearly different (same suit -> numbers at least 2 apart from lv 2 on)
+  pick(n, lv, exclude = []) {
+    const pool = lv <= 1 ? EASY : lv === 2 ? MID : HARD;
+    const out = [];
+    const ok = (c, strict) => {
+      if (out.includes(c) || exclude.includes(c)) return false;
+      if (strict && this.last.includes(c)) return false;
+      for (const o of out.concat(exclude)) {
+        if (/^[dbc]/.test(c) && o[0] === c[0] && lv >= 2 && Math.abs(+o[1] - +c[1]) < 2) return false;
+        if (lv <= 1 && n <= 2 && o[1] === c[1]) return false; // 2 tiles: different suit and number
+      }
+      if (lv <= 1 && n === 2 && out.length && out[0][0] === c[0]) return false;
+      return true;
+    };
+    for (const strict of [true, false]) for (const c of shuffle(pool.slice())) { if (out.length >= n) break; if (ok(c, strict)) out.push(c); }
+    for (const c of shuffle(pool.slice())) { if (out.length >= n) break; if (!out.includes(c)) out.push(c); }
+    return out;
+  }
+  extra(codes, lv) { return this.pick(1, lv, codes)[0] || 'd5'; }
+  commit(codes) { this.last = codes.slice(); }
+}

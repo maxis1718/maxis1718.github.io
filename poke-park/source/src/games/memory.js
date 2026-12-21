@@ -5,7 +5,8 @@
 import { drawBg, drawTile, drawStar, drawIcon, PAL } from '../ui/kit.js';
 import { FX } from '../ui/fx.js';
 import { prepare, pixelSprite, BY_ID } from '../core/poke.js';
-import { Picker, shuffle } from './memory/pick.js';
+import { Picker, TilePicker, shuffle } from './memory/pick.js';
+import { prepareTiles, tileCanvas, TILE_ASPECT } from './memory/mjtiles.js';
 import { THEMES, TINT, rr, disk, backFace, frontFace, spriteBox, drawPoke, arrow } from './memory/art.js';
 
 const R = Math.round;
@@ -24,11 +25,9 @@ const backOut = (p) => { const q = p - 1, k = 1.4; return 1 + (k + 1) * q * q * 
 // recall rounds (interleaved) ramp the same way: 1 card x5, 2 x5, 3 x5, then 4
 const PAIR_LV = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3];
 const RECALL_LV = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3];
-function stepCfg(step) {
-  const i = step >> 1;
-  if (i < PAIR_LV.length) return { type: step % 2 === 0 ? 'pairs' : 'recall', lv: step % 2 === 0 ? PAIR_LV[i] : RECALL_LV[i] };
-  return { type: step % 2 === 0 ? 'pairs' : 'recall', lv: 3 };
-}
+// round order cycles: Pokémon pairs -> mahjong pairs -> recall (Pokémon / mahjong alternating).
+// Levels come from how many rounds of that kind were completed (pairs of both kinds count together).
+const lvOf = (n, tbl) => (n < tbl.length ? tbl[n] : 3);
 
 // best grid for n items of aspect (w/h) in an area; incomplete last row is centred
 function fitGrid(n, area, aspect, gap, maxW, exact, preferCols) {
@@ -58,11 +57,18 @@ function fitGrid(n, area, aspect, gap, maxW, exact, preferCols) {
   return { rects, cw, ch, cols, rows, gap };
 }
 
+// tile rectangle inside a card face (iw x ih), aspect 100:136, centred
+function tileBox(iw, ih) {
+  let h = ih - 6, w = R(h * TILE_ASPECT);
+  if (w > iw - 6) { w = iw - 6; h = R(w / TILE_ASPECT); }
+  return { x: R((iw - w) / 2), y: R((ih - h) / 2), w, h };
+}
 function mkCard(id) { return { id, face: 0, f: 0, pop: 0, popTo: 1, popDelay: 0, jump: -1, wig: -1, matched: false, glow: 0, x: 0, y: 0, w: 10, h: 10 }; }
 
 export class MemoryGame {
   constructor(app) {
-    this.app = app; this.fx = new FX(); this.picker = new Picker();
+    this.app = app; this.fx = new FX(); this.picker = new Picker(); this.tiles = new TilePicker();
+    this.nPairs = 0; this.nRecall = 0; // rounds made so far this visit (each is completed before the next is made)
     this.t = 0; this.r = null; this.next = null;
     this.vq = []; this.vBusy = false; this.vT = 0;
     const st = app.store;
@@ -96,22 +102,27 @@ export class MemoryGame {
 
   // ---------------------------------------------------------------- rounds
   makeRound(step) {
-    const cfg = stepCfg(step);
-    const r = { step, type: cfg.type, lv: cfg.lv, phase: 'load', pt: 0, cards: [], choices: [], ready: false, theme: THEMES[this.themeI++ % THEMES.length] };
+    const k3 = step % 3;
+    const type = k3 === 2 ? 'recall' : 'pairs';
+    const kind = k3 === 0 ? 'poke' : k3 === 1 ? 'mj' : (((step / 3) | 0) % 2 ? 'mj' : 'poke');
+    const lv = type === 'pairs' ? lvOf(this.nPairs++, PAIR_LV) : lvOf(this.nRecall++, RECALL_LV);
+    const r = { step, type, kind, lv, phase: 'load', pt: 0, cards: [], choices: [], ready: false, theme: kind === 'mj' ? THEMES[0] : THEMES[this.themeI++ % THEMES.length] };
     if (r.type === 'pairs') {
       const P = PAIRS[r.lv];
-      const ids = this.picker.pick(P, P <= 3 ? 1 : 2);
-      this.picker.commit(ids);
+      let ids;
+      if (kind === 'mj') { ids = this.tiles.pick(P, r.lv); this.tiles.commit(ids); }
+      else { ids = this.picker.pick(P, P <= 3 ? 1 : 2); this.picker.commit(ids); }
       r.ids = ids;
       r.cards = shuffle(ids.concat(ids)).map(mkCard);
       r.open = []; r.misT = 0; r.idle = 0; r.found = 0;
     } else {
       const [n, nc] = RECALL[r.lv];
-      const ids = this.picker.pick(n, 1);
+      const mj = kind === 'mj';
+      const ids = mj ? this.tiles.pick(n, r.lv) : this.picker.pick(n, 1);
       const ti = (Math.random() * n) | 0, target = ids[ti];
       const others = shuffle(ids.filter((id) => id !== target)).slice(0, Math.max(0, nc - 2));
-      const extra = this.picker.extra(ids);
-      this.picker.commit(ids.concat([extra]));
+      const extra = mj ? this.tiles.extra(ids, r.lv) : this.picker.extra(ids);
+      if (mj) this.tiles.commit(ids.concat([extra])); else this.picker.commit(ids.concat([extra]));
       r.ids = ids; r.target = ti; r.wrongs = 0;
       r.cards = ids.map(mkCard);
       r.choices = shuffle([target, extra].concat(others)).map((id) => ({ id, ok: id === target, pop: 0, popTo: 0, popDelay: 0, wig: -1, wrong: false, press: 0, jump: -1, x: 0, y: 0, w: 10, h: 10 }));
@@ -162,11 +173,15 @@ export class MemoryGame {
   }
 
   load(r) {
+    const tok = (r.loadTok = (r.loadTok || 0) + 1);
+    if (r.kind === 'mj') {
+      prepareTiles(r.cards.map((c) => c.id).concat(r.choices.map((c) => c.id))).then(() => { if (r.loadTok === tok) r.ready = true; }, () => { r.ready = true; });
+      return;
+    }
     const jobs = [];
     const ids = new Set(r.cards.map((c) => c.id).concat(r.choices.map((c) => c.id)));
     const sizes = [r.cardN].concat(r.choiceN ? [r.choiceN] : []);
     for (const id of ids) jobs.push(prepare(id, sizes).then((ok) => { if (ok) this.lastSprite.set(id, pixelSprite(id, sizes[0])); }, () => {}));
-    const tok = (r.loadTok = (r.loadTok || 0) + 1);
     Promise.all(jobs).then(() => { if (r.loadTok === tok) r.ready = true; });
   }
   sprite(id, N) { return pixelSprite(id, N) || this.lastSprite.get(id) || null; }
@@ -279,7 +294,7 @@ export class MemoryGame {
       r.cards.forEach((c, i) => { if (c !== tc) { c.face = 1; } });
       for (const o of r.choices) if (o !== ch) { o.popTo = 0; }
       a.sfx('match');
-      this.vq.length = 0; this.say('p:' + tc.id);
+      this.vq.length = 0; if (r.kind === 'poke') this.say('p:' + tc.id);
       this.fx.ring(ch.x + ch.w / 2, ch.y + ch.h / 2, ch.w * 0.8, PAL.yellow);
       this.fx.burst(ch.x + ch.w / 2, ch.y + ch.h / 2, 16);
     } else {
@@ -328,7 +343,7 @@ export class MemoryGame {
           if (p.id === q.id) {
             p.matched = q.matched = true; p.jump = q.jump = 0; r.open = []; r.found++;
             a.sfx('match');
-            this.vq.length = 0; this.say('p:' + p.id);
+            if (r.kind === 'poke') { this.vq.length = 0; this.say('p:' + p.id); }
             for (const c of [p, q]) { this.fx.stars(c.x + c.w / 2, c.y + c.h / 2, 6, 1.8); this.fx.sparkle(c.x + c.w / 2, c.y + c.h / 3, 4, c.w / 3); }
             if (r.found >= r.ids.length) { this.setPhase('allfound'); }
           } else r.misT = 54;
@@ -461,9 +476,15 @@ export class MemoryGame {
     if (dw <= 5) return;
     const front = c.f > 0.5;
     const iw = c.w - 4, ih = c.h - 4;
-    const face = front ? frontFace(iw, ih, TINT[BY_ID[c.id].color] || '#eee') : backFace(iw, ih, r.theme);
+    const mj = r.kind === 'mj';
+    const face = front ? frontFace(iw, ih, mj ? '#eaf6ee' : TINT[BY_ID[c.id].color] || '#eee', mj) : backFace(iw, ih, r.theme);
     ctx.drawImage(face, X + 2, Y + 2, dw - 4, dh - 4);
-    if (front) {
+    if (front && mj) {
+      const k = (dw - 4) / iw, ky = (dh - 4) / ih;
+      const tb = tileBox(iw, ih);
+      const tc = tileCanvas(c.id, tb.w, tb.h);
+      if (tc) ctx.drawImage(tc, R(X + 2 + tb.x * k), R(Y + 2 + tb.y * ky), Math.max(1, R(tb.w * k)), Math.max(1, R(tb.h * ky)));
+    } else if (front) {
       const box = spriteBox(iw, ih);
       const k = (dw - 4) / iw, ky = (dh - 4) / ih;
       drawPoke(ctx, this.sprite(c.id, r.cardN), c.id, r.cardN, X + 2 + box.cx * k, Y + 2 + box.bottom * ky, k, ky, COLHEX[BY_ID[c.id].color]);
@@ -507,6 +528,14 @@ export class MemoryGame {
       const col = ch.wrong ? '#efe4d4' : ch.jump >= 0 || (r.phase !== 'ask' && ch.ok) ? PAL.lemon : PAL.white;
       const inner = drawTile(ctx, x, y, w, h, { color: col, press: ch.press });
       if (s > 0.5) {
+        if (r.kind === 'mj') {
+          const th = R(inner.h - 2), tw = R(th * TILE_ASPECT);
+          const tc = tileCanvas(ch.id, tw, th);
+          if (ch.wrong) ctx.globalAlpha = 0.45;
+          if (tc) ctx.drawImage(tc, R(inner.x + inner.w / 2 - tw / 2), R(inner.y + inner.h / 2 - th / 2), tw, th);
+          ctx.globalAlpha = 1;
+          continue;
+        }
         const N = r.choiceN;
         const sp = this.sprite(ch.id, N);
         const ks = s;

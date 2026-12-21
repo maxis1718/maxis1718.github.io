@@ -16,10 +16,10 @@ const html = `<!DOCTYPE html>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="apple-mobile-web-app-title" content="寶可夢遊樂園">
+<meta name="apple-mobile-web-app-title" content="遊樂園">
 <meta name="theme-color" content="#fff3df">
 <link rel="icon" href="${icon}">
-<title>寶可夢遊樂園</title>
+<title>遊樂園</title>
 <style>
 html,body{margin:0;padding:0;height:100%;background:#fff3df;overflow:hidden;overscroll-behavior:none;
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:none}
