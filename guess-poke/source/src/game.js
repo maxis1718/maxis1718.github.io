@@ -297,7 +297,7 @@ export class Game {
     }
     return null;
   }
-  inHome(x, y) { const m = this.L.home; return (this.scene === 'round' || this.scene === 'out') && x >= m.x - 4 && x <= m.x + m.w + 6 && y >= m.y - 4 && y <= m.y + m.h + 6; }
+  inHome(x, y) { const m = this.L.home; return x >= m.x - 4 && x <= m.x + m.w + 6 && y >= m.y - 4 && y <= m.y + m.h + 6; }
   inMute(x, y) { const m = this.L.mute; return x >= m.x - 6 && x <= m.x + m.w + 6 && y >= m.y - 4 && y <= m.y + m.h + 6; }
 
   handle(ev) {
@@ -355,7 +355,7 @@ export class Game {
     }
     if (ev.t === 'up' || ev.t === 'cancel') {
       if (ev.id !== undefined && p.id !== undefined && ev.id !== p.id) return;
-      if (p.home) { p.home = false; this.homeHold = 0; return; }
+      if (p.home) { p.home = false; this.homeHold = 0; if (ev.t === 'up' && this.inHome(ev.x, ev.y)) { this.sfx('tap'); try { window.location.href = '../poke-park/'; } catch (e) {} } return; } // tap home = back to the park
       if (p.mute) { p.mute = false; this.muteBtnPress = 0; if (ev.t === 'up' && this.inMute(ev.x, ev.y)) this.toggleMute(); return; }
       const wasDown = p.down;
       p.down = false;
@@ -452,7 +452,7 @@ export class Game {
     this.btnPressV = lerp(this.btnPressV || 0, this.btnPress, follow(0.4, dt));
     this.muteV = lerp(this.muteV || 0, this.muteBtnPress, follow(0.4, dt));
     // home: hold ~1 s to go back to the title (so little fingers can't quit by accident)
-    if (this.ptr.home) { this.homeHold += dt; if (this.homeHold >= 55) { this.goTitle(); return; } }
+
     if (this.record) {
       const pt = this.record.t; this.record.t += dt;
       if (((pt / 8) | 0) !== ((this.record.t / 8) | 0) && this.record.t < 120) this.fx.sparkles(this.L.mute.x - 50, this.L.top.y + 34, 2, 30);
@@ -685,7 +685,7 @@ export class Game {
     }
     this.drawScore(ctx);
     this.drawMute(ctx);
-    if (this.scene === 'round' || this.scene === 'out') this.drawHome(ctx);
+    this.drawHome(ctx);
   }
 
   drawHome(ctx) {

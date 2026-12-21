@@ -63,15 +63,10 @@ function clear() { sayGen++; try { stopClip(); } catch (e) {} if (current && cur
 function topbar(inLesson) {
   const bar = document.createElement('div'); bar.className = 'topbar';
   const left = document.createElement('div');
-  if (inLesson) {
-    // home needs a ~0.6 s hold so little fingers don't quit by accident
-    const h = document.createElement('div'); h.className = 'iconbtn'; h.innerHTML = '🏠<div class="hold"></div>';
-    let t = null, st = 0;
-    const bar2 = h.querySelector('.hold');
-    const stop = () => { if (t) cancelAnimationFrame(t); t = null; bar2.style.width = '0'; h.classList.remove('down'); };
-    h.addEventListener('pointerdown', (e) => { e.preventDefault(); h.classList.add('down'); st = performance.now();
-      const tick = () => { const k = (performance.now() - st) / 600; bar2.style.width = Math.min(1, k) * 38 + 'px'; if (k >= 1) { stop(); app.sfx('tap'); app.home(); } else t = requestAnimationFrame(tick); }; tick(); });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => h.addEventListener(ev, stop));
+  {
+    // one tap = back to the park (main page with every game)
+    const h = document.createElement('div'); h.className = 'iconbtn'; h.textContent = '🏠';
+    h.addEventListener('click', () => { app.sfx('tap'); clear(); try { window.location.href = '../poke-park/'; } catch (e) {} });
     left.appendChild(h);
   }
   bar.appendChild(left);
