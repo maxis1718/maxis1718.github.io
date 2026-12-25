@@ -177,19 +177,35 @@ function sky2(g, x, y, w, h) {
 
 // ---------------------------------------------------------------- props
 // kinds: bush, flowerbush, rock, castle, palm, box, cushion, blocks, mushroom, flowers, ball
-export const COVER = { meadow: ['bush', 'flowerbush', 'bush', 'rock'], beach: ['castle', 'rock', 'palm'], room: ['box', 'cushion', 'blockwall'] };
-export const DECOR = { meadow: ['mushroom', 'flowers', 'rock', 'bush'], beach: ['ball', 'rock', 'castle'], room: ['ball', 'blocks', 'cushion'] };
+// Hiding spots per theme. side: Pokémon peeks out sideways (tree trunk / curtain edge); top: only above the edge.
+// sky: only on the back row (clouds float, waves roll in near the sea). h = height relative to width, or of the cell.
+export const SPOTS = {
+  meadow: ['bush', 'tree', 'flowerbush', 'rock', 'flowerbed', 'bush', 'tree', 'cloud'],
+  beach: ['castle', 'palmtree', 'rock', 'palm', 'castle', 'cloud', 'bucket', 'palmtree'],
+  room: ['box', 'curtain', 'cushion', 'blockwall', 'basket', 'box', 'curtain', 'basket'],
+};
+export const SPOT = {
+  bush: { h: 0.58, edge: 0.3, leaf: '#69c97f' }, flowerbush: { h: 0.6, edge: 0.3, leaf: '#6fcf86' }, palm: { h: 0.58, edge: 0.3, leaf: '#5cc6a0' },
+  rock: { h: 0.55, edge: 0.18, leaf: '#c3cad3' }, flowerbed: { h: 0.5, edge: 0.34, leaf: '#ff8fb1' },
+  castle: { h: 0.66, edge: 0.32, leaf: '#f2c97d' }, bucket: { h: 0.72, edge: 0.12, leaf: '#74c0fc' },
+  box: { h: 0.66, edge: 0.02, leaf: '#f4a26b' }, cushion: { h: 0.5, edge: 0.12, leaf: '#ff9fc4' },
+  blockwall: { h: 0.56, edge: 0.03, leaf: '#ffd43b' }, basket: { h: 0.6, edge: 0.06, leaf: '#e0b072' },
+  cloud: { h: 0.5, edge: 0.3, leaf: '#ffffff', sky: true }, wave: { h: 0.5, edge: 0.28, leaf: '#9be0ff', sky: true },
+  tree: { cell: 0.98, side: 0.26, leaf: '#69c97f' }, palmtree: { cell: 0.98, side: 0.2, leaf: '#5cc6a0' },
+  curtain: { cell: 0.9, side: 0.86, leaf: '#ff9fc4' },
+};
+export const DECOR = { meadow: ['mushroom', 'flowers', 'flowers', 'mushroom'], beach: ['ball', 'shell', 'starfish', 'shell'], room: ['ball', 'blocks', 'duck', 'ball'] };
 
 const pc = new Map();
 /** Prop canvas of about w x h (outlined, crisp). Returns the canvas (bottom-centre anchored by the caller). */
 export function prop(kind, w, h, seed = 1) {
   w = Math.max(8, R(w)); h = Math.max(6, R(h));
-  const key = kind + ':' + w + 'x' + h + ':' + (seed % 3);
+  const key = kind + ':' + w + 'x' + h + ':' + (seed % 6);
   let c = pc.get(key);
   if (c) return c;
   if (pc.size > 80) pc.clear();
   c = mk(w + 2, h + 2);
-  const g = c.getContext('2d'), r = rnd(seed % 3 + 7);
+  const g = c.getContext('2d'), r = rnd((seed % 6) * 977 + 13); r(); r(); r();
   g.translate(1, 1);
   PROPS[kind] ? PROPS[kind](g, w, h, r) : PROPS.bush(g, w, h, r);
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -260,27 +276,31 @@ const PROPS = {
     g.fillStyle = PAL.ink; g.fillRect(R(tw / 2), 0, 1, R(h * 0.08) + 1);
     g.fillStyle = '#ff6b6b'; g.fillRect(R(tw / 2) + 1, 0, 4, 3);
   },
-  box(g, w, h) {
+  box(g, w, h, r) {
+    const P = [['#e07a5f', '#f4a26b', '#ffd08a', '#c95d47', '#ef8a6a'], ['#4c8fd6', '#74c0fc', '#d0ebff', '#3b78bd', '#5fa8f0'], ['#3f9e63', '#69db7c', '#d3f9d8', '#2f8350', '#55c172'], ['#b0558a', '#f783ac', '#ffdeeb', '#93406f', '#e66b9c']][(r() * 4) | 0];
     const lid = R(h * 0.22);
-    g.fillStyle = '#e07a5f'; g.fillRect(0, lid, w, h - lid); g.fillStyle = '#f4a26b'; g.fillRect(1, lid, w - 2, h - lid - 3);
-    g.fillStyle = '#ffd08a';
+    g.fillStyle = P[0]; g.fillRect(0, lid, w, h - lid); g.fillStyle = P[1]; g.fillRect(1, lid, w - 2, h - lid - 3);
+    g.fillStyle = P[2];
     for (let x = 4; x < w - 4; x += 10) g.fillRect(x, lid + 2, 4, h - lid - 6);
-    g.fillStyle = '#c95d47'; g.fillRect(0, 0, w, lid); g.fillStyle = '#ef8a6a'; g.fillRect(1, 1, w - 2, lid - 2);
+    g.fillStyle = P[3]; g.fillRect(0, 0, w, lid); g.fillStyle = P[4]; g.fillRect(1, 1, w - 2, lid - 2);
     g.fillStyle = '#ffffff'; g.fillRect(3, 2, R(w * 0.3), 1);
     const sx = R(w / 2), sy = R(lid + (h - lid) / 2);
-    g.fillStyle = '#ffe066'; g.fillRect(sx - 3, sy, 7, 2); g.fillRect(sx - 1, sy - 3, 3, 7); g.fillRect(sx - 2, sy - 1, 5, 4);
+    g.fillStyle = PAL.ink; g.fillRect(sx - 5, sy - 4, 11, 10);
+    g.fillStyle = '#ffe066'; g.fillRect(sx - 4, sy - 3, 9, 8); g.fillStyle = '#fff3bf'; g.fillRect(sx - 3, sy - 2, 3, 1);
+    g.fillStyle = PAL.ink; g.fillRect(sx, sy, 1, 3);
   },
-  cushion(g, w, h) {
+  cushion(g, w, h, r) {
+    const CP = [['#e66b9c', '#ff9fc4', '#ffd1e3'], ['#7c6fe0', '#b197fc', '#e5dbff'], ['#e0a526', '#ffd43b', '#fff3bf']][(r() * 3) | 0];
     const rr = Math.min(R(h / 2), 10);
     const rrect = (x, y, ww, hh, rad, col) => {
       g.fillStyle = col;
       for (let i = 0; i < rad; i++) { const k = rad - R(Math.sqrt(rad * rad - (rad - i - 0.5) ** 2)); g.fillRect(x + k, y + i, ww - 2 * k, 1); g.fillRect(x + k, y + hh - 1 - i, ww - 2 * k, 1); }
       g.fillRect(x, y + rad, ww, hh - 2 * rad);
     };
-    rrect(0, R(h * 0.1), w, h - R(h * 0.1), rr, '#e66b9c');
-    rrect(1, R(h * 0.1), w - 2, h - R(h * 0.1) - 3, rr, '#ff9fc4');
-    g.fillStyle = '#ffd1e3'; g.fillRect(rr, R(h * 0.1) + 3, w - rr * 2, 2);
-    g.fillStyle = '#e66b9c';
+    rrect(0, R(h * 0.1), w, h - R(h * 0.1), rr, CP[0]);
+    rrect(1, R(h * 0.1), w - 2, h - R(h * 0.1) - 3, rr, CP[1]);
+    g.fillStyle = CP[2]; g.fillRect(rr, R(h * 0.1) + 3, w - rr * 2, 2);
+    g.fillStyle = CP[0];
     for (const fx of [0.3, 0.7]) { g.fillRect(R(w * fx) - 1, R(h * 0.55), 3, 3); }
   },
   blocks(g, w, h) {
@@ -309,6 +329,95 @@ const PROPS = {
       g.fillStyle = '#ffffff'; const cx = R((x + x2) / 2), cy = R(y + s / 2);
       g.fillRect(cx - 1, cy - 1, 3, 3);
     }
+  },
+  tree(g, w, h) {
+    const tw = Math.max(6, R(w * 0.26)), th = R(h * 0.52), tx = R(w / 2 - tw / 2);
+    g.fillStyle = '#8a5a3a'; g.fillRect(tx, h - th, tw, th);
+    g.fillStyle = '#a8734c'; g.fillRect(tx + 1, h - th, tw - 3, th - 1);
+    g.fillStyle = '#c48d60'; g.fillRect(tx + 2, h - th + 4, 1, th - 8);
+    g.fillStyle = '#8a5a3a'; g.fillRect(tx - 2, h - 3, tw + 4, 3);
+    const cy = R(h * 0.33), cr = R(Math.min(w * 0.46, h * 0.33));
+    const puffs = [[0.5, cy - cr * 0.35, cr * 0.8], [0.27, cy + cr * 0.1, cr * 0.7], [0.73, cy + cr * 0.1, cr * 0.7], [0.5, cy + cr * 0.25, cr * 0.75]];
+    for (const [px, py, pr] of puffs) disc(g, w * px, py, R(pr), '#4aa865');
+    for (const [px, py, pr] of puffs) disc(g, w * px - 1, py - 2, R(pr) - 2, '#69c97f');
+    g.fillStyle = '#a3e6b1'; for (const [px, py, pr] of puffs) g.fillRect(R(w * px - pr * 0.45), R(py - pr * 0.55), 3, 2);
+    g.fillStyle = '#ff6b6b'; for (const [px, py] of [[0.3, cy], [0.62, cy - cr * 0.3], [0.7, cy + cr * 0.4], [0.42, cy + cr * 0.45]]) { g.fillRect(R(w * px), R(py), 3, 3); }
+  },
+  palmtree(g, w, h) {
+    const tw = Math.max(5, R(w * 0.2)), th = R(h * 0.7), tx = R(w / 2 - tw / 2);
+    for (let y = h - th; y < h; y++) { g.fillStyle = (y >> 2) % 2 ? '#b07a45' : '#c99058'; g.fillRect(tx, y, tw, 1); }
+    const cx = R(w / 2), cy = h - th;
+    const leaf = (dx, dy, len) => { for (let i = 0; i < len; i++) { const k = i / len; g.fillStyle = '#3aa37f'; g.fillRect(R(cx + dx * i), R(cy + dy * i + k * k * len * 0.5), 5, 4); g.fillStyle = '#5cc6a0'; g.fillRect(R(cx + dx * i), R(cy + dy * i + k * k * len * 0.5), 4, 2); } };
+    const L = R(w * 0.48);
+    leaf(-1, -0.25, L); leaf(1, -0.25, L); leaf(-0.7, -0.6, R(L * 0.8)); leaf(0.7, -0.6, R(L * 0.8)); leaf(0, -1, R(L * 0.4));
+    disc(g, cx - 3, cy + 3, 3, '#8a5a3a'); disc(g, cx + 3, cy + 3, 3, '#8a5a3a');
+  },
+  curtain(g, w, h) {
+    // a little puppet-theatre booth: striped awning + curtain panel on a stand
+    g.fillStyle = '#c9925f'; g.fillRect(2, 4, 3, h - 4); g.fillRect(w - 5, 4, 3, h - 4); g.fillRect(0, h - 3, w, 3);
+    const top = R(h * 0.12);
+    for (let x = 4; x < w - 4; x++) { const k = (x >> 3) % 2; g.fillStyle = k ? '#ff8fb1' : '#ffb3cb'; g.fillRect(x, top, 1, h - top - 4); }
+    g.fillStyle = '#e66b9c'; for (let x = 8; x < w - 6; x += 8) g.fillRect(x, top, 1, h - top - 4);
+    for (let x = 0; x < w; x++) { g.fillStyle = (x >> 2) % 2 ? '#ffffff' : '#ff6b6b'; g.fillRect(x, 0, 1, top + 1 + ((x & 3) === 1 ? 2 : 0)); }
+  },
+  flowerbed(g, w, h, r) {
+    const pt = R(h * 0.45);
+    g.fillStyle = '#b5713f'; g.fillRect(0, pt, w, h - pt); g.fillStyle = '#d08c55'; g.fillRect(1, pt, w - 2, h - pt - 3);
+    g.fillStyle = '#e8aa72'; g.fillRect(3, pt + 2, w - 6, 1);
+    g.fillStyle = '#4aa865'; g.fillRect(2, pt - 4, w - 4, 5);
+    for (let i = 0; i < Math.max(4, R(w / 7)); i++) {
+      const x = R(4 + (i + r() * 0.5) * ((w - 8) / Math.max(4, R(w / 7)))), y = R(pt - 4 - r() * pt * 0.6);
+      g.fillStyle = '#4aa865'; g.fillRect(x, y, 1, pt - y);
+      const col = ['#ff8fb1', '#ffd43b', '#b197fc', '#ffffff', '#ff6b6b'][i % 5];
+      disc(g, x, y, 3, col); g.fillStyle = '#ffa94d'; g.fillRect(x, y, 1, 1);
+    }
+  },
+  cloud(g, w, h) {
+    const P = [[0.22, 0.62, 0.3], [0.45, 0.45, 0.42], [0.7, 0.55, 0.34], [0.86, 0.72, 0.2]];
+    for (const [px, py, pr] of P) disc(g, w * px, h * py, R(h * pr * 1.1), '#d6e9fa');
+    for (const [px, py, pr] of P) disc(g, w * px, h * py - 2, R(h * pr * 1.1) - 1, '#ffffff');
+    g.fillStyle = '#d6e9fa'; g.fillRect(R(w * 0.1), R(h * 0.72), R(w * 0.82), R(h * 0.25));
+    g.fillStyle = '#ffffff'; g.fillRect(R(w * 0.1), R(h * 0.7), R(w * 0.82), R(h * 0.18));
+  },
+  wave(g, w, h) {
+    for (let x = 0; x < w; x++) {
+      const crest = R(h * 0.3 + Math.sin((x / w) * Math.PI * 3) * h * 0.14);
+      g.fillStyle = '#4dabf7'; g.fillRect(x, crest, 1, h - crest);
+      g.fillStyle = '#74c0fc'; g.fillRect(x, crest + 2, 1, R((h - crest) * 0.5));
+      g.fillStyle = '#ffffff'; g.fillRect(x, crest, 1, 2 + ((x >> 2) % 3 === 0 ? 1 : 0));
+    }
+    g.fillStyle = '#ffffff'; for (let x = 5; x < w - 4; x += 11) g.fillRect(x, R(h * 0.72), 4, 1);
+  },
+  bucket(g, w, h) {
+    const t = R(h * 0.18);
+    for (let y = t; y < h; y++) { const k = (y - t) / (h - t), ww = R(w * (0.5 - k * 0.08)); g.fillStyle = y < t + 3 ? '#ff6b6b' : '#ffd43b'; g.fillRect(R(w / 2) - ww, y, ww * 2, 1); }
+    g.fillStyle = '#f2b82e'; g.fillRect(R(w * 0.66), t + 4, 2, h - t - 6);
+    g.fillStyle = '#fff3bf'; g.fillRect(R(w * 0.2), t + 5, 2, R((h - t) * 0.5));
+    g.fillStyle = '#ffffff'; g.fillRect(R(w * 0.42), R(h * 0.55), 6, 6); g.fillStyle = '#ff8fb1'; g.fillRect(R(w * 0.42) + 1, R(h * 0.55) + 1, 4, 4);
+  },
+  basket(g, w, h) {
+    const t = R(h * 0.08);
+    g.fillStyle = '#b7834a'; g.fillRect(0, t, w, h - t);
+    for (let y = t + 1; y < h - 2; y += 4) for (let x = ((y >> 2) & 1) * 3; x < w - 1; x += 6) { g.fillStyle = '#e0b072'; g.fillRect(x + 1, y, 4, 3); g.fillStyle = '#f0c88e'; g.fillRect(x + 1, y, 3, 1); }
+    g.fillStyle = '#9a6a38'; g.fillRect(0, t, w, 3); g.fillStyle = '#c9925f'; g.fillRect(1, t, w - 2, 1);
+  },
+  shell(g, w, h) {
+    const s = Math.min(w, h);
+    for (let y = 0; y < s * 0.8; y++) { const ww = R((s / 2) * Math.sqrt(Math.max(0, 1 - ((s * 0.8 - y) / (s * 0.8)) ** 2))); g.fillStyle = '#ffc9de'; g.fillRect(R(w / 2) - ww, h - R(s * 0.8) + y, ww * 2, 1); }
+    g.fillStyle = '#f59fbf'; for (let i = -2; i <= 2; i++) g.fillRect(R(w / 2 + i * s * 0.18), h - R(s * 0.7), 1, R(s * 0.6));
+  },
+  starfish(g, w, h) {
+    const cx = R(w / 2), cy = R(h * 0.6), L = R(Math.min(w, h) * 0.45);
+    for (let a = 0; a < 5; a++) { const ang = -Math.PI / 2 + (a * 2 * Math.PI) / 5; for (let i = 0; i < L; i++) { const t = 1 - i / L; disc(g, cx + Math.cos(ang) * i, cy + Math.sin(ang) * i, Math.max(1, R(3 * t + 0.5)), '#ffa94d'); } }
+    disc(g, cx, cy, 3, '#ffc078'); g.fillStyle = '#fff3bf'; g.fillRect(cx - 1, cy - 1, 2, 2);
+  },
+  duck(g, w, h) {
+    const s = Math.min(w, h);
+    oval(g, w / 2, h - s * 0.25, R(s * 0.42), R(s * 0.22), '#ffd43b');
+    disc(g, w / 2 + s * 0.18, h - s * 0.55, R(s * 0.2), '#ffd43b');
+    g.fillStyle = '#ff922b'; g.fillRect(R(w / 2 + s * 0.34), R(h - s * 0.55), R(s * 0.16), 3);
+    g.fillStyle = '#343a40'; g.fillRect(R(w / 2 + s * 0.22), R(h - s * 0.62), 2, 2);
+    g.fillStyle = '#fff3bf'; g.fillRect(R(w / 2 - s * 0.2), R(h - s * 0.32), R(s * 0.2), 2);
   },
   mushroom(g, w, h) {
     const cw = R(w * 0.48), ch = R(h * 0.55), cx = R(w / 2);

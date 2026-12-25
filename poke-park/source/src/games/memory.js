@@ -12,7 +12,7 @@ import { THEMES, TINT, rr, disk, backFace, frontFace, spriteBox, drawPoke, arrow
 const R = Math.round;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const PAIRS = [2, 3, 4, 6];
-const PEEK = [150, 210, 300, 390];       // frames all cards are shown at the start of a pairs round (4/6/8/12 cards)
+const PEEK = [90, 150, 240, 330];        // peek frames scale with difficulty: 4 cards 1.5 s, 6 → 2.5 s, 8 → 4 s, 12 → 5.5 s
 const RECALL = [[1, 2], [2, 3], [3, 3], [4, 4]]; // [cards, choices]
 const SHOW = [150, 165, 190, 215];        // frames the recall cards stay up
 const METER = 5;

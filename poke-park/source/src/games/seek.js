@@ -1,25 +1,28 @@
-// 找找看 — seek-and-find. A cosy scene (meadow / beach / playroom) with Pokémon standing around, some peeking out from
-// behind bushes, sandcastles or toy boxes. The "wanted" card shows whom to find (colour picture; a silhouette on the
-// hardest level). Tap the right one -> it hops out with sparkles and flies into a slot on the card. Wrong one just
-// wiggles (soft sound, no penalty). Idle 8 s (or a few misses) -> the target gently peeks and shakes. 3 finds = round:
-// the friends dance, confetti, next scene. Ramp (each level 5 rounds, restart easiest every visit):
-// 3 distinct colours -> 5 -> 7 with some hidden -> 9 with look-alikes + silhouette card. Sound effects only.
+// 找找看 — seek-and-find with real hiding. Pokémon hide behind / inside things (bushes, trees, rocks, flower beds,
+// clouds, sand castles, waves, palm trees, buckets, toy chests, curtains, cushions, baskets...). Only a part peeks out
+// (top of the head / ears from behind, a tail or hand from beside a trunk or curtain); some are completely inside and
+// only come out when she taps their hiding spot (it rustles; empty spots just wiggle with a cute sound). The wanted
+// card shows whom to find (colour; silhouette on the top level). Right one -> pops out with sparkles and flies into a
+// slot on the card. Wrong one -> peeks up, wiggles, soft sound, no penalty. Idle 10 s (or a few misses) -> the target's
+// hiding spot rustles. 3 finds = round -> the friends dance, confetti, next scene. Sound effects only.
+// Ramp (each level 5 rounds, restart easiest every visit): half visible -> a third + 1 inside -> a quarter + 2 inside
+// (a target may be inside) -> only ears/tail + look-alikes + silhouette card.
 import { drawPanel, drawStar, roundRect, PAL } from '../ui/kit.js';
 import { FX } from '../ui/fx.js';
 import { prepare, pixelSprite } from '../core/poke.js';
 import { Picker } from './seek/pick.js';
-import { backdrop, prop, THEMES, COVER, DECOR, rnd } from './seek/scenery.js';
+import { backdrop, prop, THEMES, SPOTS, SPOT, DECOR, rnd } from './seek/scenery.js';
 
 const R = Math.round;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const STAGES = [
-  { n: 3, hide: 0, alike: false, sil: false },
-  { n: 5, hide: 0, alike: false, sil: false },
-  { n: 7, hide: 3, alike: false, sil: false },
-  { n: 9, hide: 4, alike: true, sil: true },
+  { spots: 6, mons: 4, inside: 0, tIn: 0, f: 0.5, alike: false, sil: false },
+  { spots: 8, mons: 5, inside: 1, tIn: 0, f: 0.36, alike: false, sil: false },
+  { spots: 10, mons: 6, inside: 2, tIn: 1, f: 0.27, alike: false, sil: false },
+  { spots: 12, mons: 7, inside: 2, tIn: 1, f: 0.19, alike: true, sil: true },
 ];
 const PER = 5;
-const HINT_AFTER = 480, HINT_EVERY = 110, AUTO_NEXT = 330, TAP_NEXT = 80;
+const HINT_AFTER = 600, HINT_EVERY = 120, AUTO_NEXT = 330, TAP_NEXT = 80, MIN_HIT = 44;
 const backOut = (p) => { const q = p - 1, k = 1.7; return 1 + (k + 1) * q * q * q + k * q * q; };
 const easeIO = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -37,42 +40,65 @@ export class SeekGame {
   // ------------------------------------------------------------------ round setup
   newRound(tries = 0) {
     const st = this.stage;
-    const { cast, targets } = this.picker.scene(st.n, st.alike);
+    const { cast, targets } = this.picker.scene(st.mons, st.alike);
     const theme = THEMES[this.themeI++ % THEMES.length];
     const seed = ++this.seed;
-    const mons = cast.map((id, k) => ({ id, k, x: 0, feet: 0, appear: 0, delay: 0, wob: 0, hop: 0, hint: 0, ph: Math.random() * 6.28, cover: null, fly: null, gone: false }));
-    // hide some behind props (never the very first target on its first appearance in the ramp)
-    const hideable = shuffle(mons.filter((m) => m.id !== targets[0]));
-    for (let i = 0; i < Math.min(st.hide, hideable.length); i++) {
-      const m = hideable[i];
-      m.cover = { kind: COVER[theme][(Math.random() * COVER[theme].length) | 0], side: Math.random() < 0.5 ? -1 : 1, seed: (Math.random() * 99) | 0 };
-    }
+    const nDecor = 2 + Math.min(2, Math.floor(this.wins / PER));
     this.r = {
-      st, theme, seed, mons, targets, ti: -1, found: [], cardId: null, cardFlip: 1, cardWob: 0, cardPop: 0, reveal: 0,
-      props: [], slots: shuffle([...Array(40).keys()]), phase: 'load', pt: 0, idle: 0, wrong: 0, hintT: 0,
-      cel: null, tries, levelUp: this.wins > 0 && this.wins % PER === 0 && this.wins / PER < STAGES.length,
+      st, theme, seed, targets, ti: -1, found: [], cardId: null, cardFlip: 1, cardWob: 0, cardPop: 0, reveal: 0,
+      spots: [], decor: [], bugs: [], slots: shuffle([...Array(40).keys()]), phase: 'load', pt: 0, idle: 0, wrong: 0, hintT: 0,
+      cel: null, tries, nDecor, levelUp: this.wins > 0 && this.wins % PER === 0 && this.wins / PER < STAGES.length,
     };
-    const nDecor = Math.min(st.n <= 3 ? 2 : 3, 1 + Math.floor(st.n / 3));
-    for (let i = 0; i < nDecor; i++) this.r.props.push({ kind: DECOR[theme][(i + seed) % DECOR[theme].length], k: mons.length + i, seed: i * 7 + seed });
+    this.makeSpots(cast);
     this.layout();
     this.load();
   }
 
+  makeSpots(cast) {
+    const r = this.r, st = r.st, kinds = SPOTS[r.theme];
+    // kinds: varied, sky kinds (cloud / wave) at most one
+    let sky = 0;
+    for (let i = 0; i < st.spots; i++) {
+      let kind;
+      for (let g = 0; g < 10; g++) { kind = kinds[(Math.random() * kinds.length) | 0]; if (!(SPOT[kind].sky && sky >= 1)) break; }
+      if (SPOT[kind].sky) { if (sky >= 1) kind = kinds[0]; else sky++; }
+      r.spots.push({ i, kind, x: 0, feet: 0, w: 0, h: 0, rus: 0, wob: 0, appear: 0, delay: 0, side: Math.random() < 0.5 ? -1 : 1, off: (Math.random() - 0.5) * 0.34, seed: (Math.random() * 99) | 0, mon: null, amb: 200 + Math.random() * 400 });
+    }
+    // who hides where; the first target always peeks; inside spots hold distractors (or, later, one target)
+    const free = shuffle(r.spots.slice());
+    const ids = cast.slice();
+    const tIn = new Set();
+    if (st.tIn) { const cand = r.targets.slice(1); if (cand.length && Math.random() < 0.7) tIn.add(cand[(Math.random() * cand.length) | 0]); }
+    let insideLeft = st.inside - tIn.size;
+    for (const id of ids) {
+      const sp = free.pop();
+      if (!sp) break;
+      let mode = 'peek';
+      if (tIn.has(id)) mode = 'inside';
+      else if (insideLeft > 0 && !r.targets.includes(id)) { mode = 'inside'; insideLeft--; }
+      sp.mon = { id, mode, f: st.f * (0.9 + Math.random() * 0.2), ph: Math.random() * 6.28, hint: 0, hop: 0, pop: 0, fly: null, gone: false };
+    }
+    // a distractor-free level still gets its inside count from targets if needed (never the first one)
+    if (insideLeft > 0) for (const sp of r.spots) if (insideLeft > 0 && sp.mon && sp.mon.mode === 'peek' && sp.mon.id !== r.targets[0] && !r.targets.slice(0, 1).includes(sp.mon.id)) { sp.mon.mode = 'inside'; insideLeft--; }
+    // sky kinds must be on the back row: remember to place them first in the cell order (layout)
+    for (let i = 0; i < r.nDecor; i++) r.decor.push({ kind: DECOR[r.theme][(i + r.seed) % DECOR[r.theme].length], x: 0, feet: 0, seed: i * 7 + r.seed });
+    if (r.theme !== 'room') for (let i = 0; i < 2; i++) r.bugs.push({ ph: Math.random() * 6.28, sp: 0.6 + Math.random() * 0.5, col: ['#ffd43b', '#ff8fb1', '#b197fc'][(i + r.seed) % 3] });
+  }
+
+  get mons() { return this.r.spots.filter((s) => s.mon).map((s) => s.mon); }
+
   load() {
     const r = this.r;
     const sizes = this.sizes();
-    Promise.all(r.mons.map((m) => prepare(m.id, sizes).then((ok) => { if (ok) this.keep(m.id, sizes[0]); return ok; }).catch(() => false))).then((oks) => {
+    const occ = r.spots.filter((s) => s.mon);
+    Promise.all(occ.map((s) => prepare(s.mon.id, sizes).then((ok) => { if (ok) this.keep(s.mon.id, sizes[0]); return ok; }).catch(() => false))).then((oks) => {
       if (this.r !== r) return;
-      const bad = r.mons.filter((m, i) => !oks[i]);
-      for (const m of bad) this.picker.markBad(m.id);
-      if (bad.length) {
-        r.mons = r.mons.filter((m) => !bad.includes(m));
-        r.targets = r.targets.filter((id) => r.mons.some((m) => m.id === id));
-        for (const m of shuffle(r.mons.slice())) if (r.targets.length < Math.min(3, r.mons.length) && !r.targets.includes(m.id)) r.targets.push(m.id);
-      }
-      if (r.mons.length < 2 && r.tries < 3) { setTimeout(() => { if (this.r === r) this.newRound(r.tries + 1); }, 600); return; }
+      occ.forEach((s, i) => { if (!oks[i]) { this.picker.markBad(s.mon.id); s.mon = null; } });
+      r.targets = r.targets.filter((id) => r.spots.some((s) => s.mon && s.mon.id === id));
+      for (const s of shuffle(r.spots.slice())) if (s.mon && r.targets.length < 3 && !r.targets.includes(s.mon.id)) r.targets.push(s.mon.id);
+      if (r.targets.length < 2 && r.tries < 3) { setTimeout(() => { if (this.r === r) this.newRound(r.tries + 1); }, 600); return; }
       r.phase = 'intro'; r.pt = 0;
-      r.mons.forEach((m, i) => { m.delay = 6 + i * 6; });
+      r.spots.forEach((s, i) => { s.delay = 4 + i * 4; });
       this.app.sfx(r.levelUp ? 'levelup' : 'whoosh');
     });
   }
@@ -85,7 +111,6 @@ export class SeekGame {
     const a = this.app, W = a.W, H = a.H, r = this.r;
     const land = W > H * 1.05;
     const L = { land };
-    // wanted card
     let cw, cx, cy;
     if (land) { cw = clamp(R(W * 0.21), 96, 150); cx = 8; }
     else { cw = clamp(R(W * 0.44), 100, 150); cx = R((W - cw) / 2); }
@@ -97,71 +122,124 @@ export class SeekGame {
     L.cardN = (Math.min(win, winH) - 6) & ~1;
     L.slotN = (rs * 2 + 4) & ~1;
     L.slots = [0, 1, 2].map((i) => ({ x: R(cx + cw / 2 + (i - 1) * (rs * 2 + 8)), y: cy + 7 + winH + 5 + rs }));
-    // play area
-    const P = land ? { x: cx + cw + 10, y: a.safeTop + 2, w: W - (cx + cw + 10) - 6, h: H - a.safeTop - 8 }
-      : { x: 4, y: cy + ch + 4, w: W - 8, h: H - (cy + ch + 4) - 6 };
+    const P = land ? { x: cx + cw + 10, y: a.safeTop + 6, w: W - (cx + cw + 10) - 6, h: H - a.safeTop - 10 }
+      : { x: 4, y: cy + ch + 10, w: W - 8, h: H - (cy + ch + 10) - 6 };
     L.P = P;
-    const n = r ? r.mons.length + r.props.length : 5;
+    const n = r ? r.spots.length + r.decor.length : 8;
     let best = null;
-    for (let cols = 1; cols <= 6; cols++) for (let rows = 1; rows <= 6; rows++) {
-      if (cols * rows < n || cols * rows > n + Math.max(3, cols)) continue;
+    for (let cols = 2; cols <= 6; cols++) for (let rows = 2; rows <= 6; rows++) {
+      if (cols * rows < n || cols * rows > n + Math.max(2, cols - 1)) continue;
       const cwid = P.w / cols, chei = P.h / rows;
-      const N = Math.min(cwid * 0.8, chei * 0.84);
-      const score = N - Math.abs(cols * rows - n) * 0.5;
-      if (!best || score > best.score) best = { cols, rows, N, score };
+      const sz = Math.min(cwid * 0.86, chei * 1.15);
+      const score = sz - Math.abs(cwid / chei - 1.05) * 8;
+      if (!best || score > best.score) best = { cols, rows, sz, score };
     }
-    const Nmax = land ? clamp(R(H * 0.3), 70, 130) : clamp(R(W * 0.36), 64, 120);
-    L.N = clamp(R(Math.min(best.N, Nmax)), 30, 200) & ~1;
+    if (!best) best = { cols: 4, rows: 4, sz: Math.min(P.w / 4, P.h / 4) };
     L.cols = best.cols; L.rows = best.rows; L.cw = P.w / best.cols; L.chh = P.h / best.rows;
-    L.hz = clamp(R(P.y + L.chh * 0.5), R(H * 0.18), R(H * 0.6));
-    if (land) L.hz = clamp(R(P.y + L.chh * 0.45), R(H * 0.2), R(H * 0.45));
+    L.coverW = clamp(R(Math.min(L.cw * 0.86, L.chh * 1.15)), 44, 150);
+    L.N = clamp(R(L.coverW * 0.7), 30, 110) & ~1;
+    L.hz = clamp(R(P.y + L.chh * 0.42), R(H * 0.15), R(H * 0.6));
     L.celN = clamp(R(Math.min(P.w / 3.4, P.h * 0.42, 140)), 40, 160) & ~1;
     this.L = L;
     if (!r) return;
+    // cell order: back row first for sky spots, the rest shuffled (stable per round)
     const cells = L.cols * L.rows;
     const order = r.slots.filter((s) => s < cells);
-    const place = (o, idx) => {
-      const cell = order[idx % order.length];
+    const back = order.filter((c) => c < L.cols), rest = order.filter((c) => c >= L.cols);
+    const skyS = r.spots.filter((s) => SPOT[s.kind].sky), normal = r.spots.filter((s) => !SPOT[s.kind].sky);
+    const seq = [];
+    for (const s of skyS) seq.push([s, back.shift() ?? rest.shift()]);
+    const pool = back.concat(rest);
+    // keep the order of the remaining cells randomised but deterministic per round
+    for (const s of normal) seq.push([s, pool.shift()]);
+    for (const d of r.decor) seq.push([d, pool.shift()]);
+    for (const [o, cell] of seq) {
+      if (cell == null) { o.hidden = true; continue; }
+      o.hidden = false;
       const c = cell % L.cols, row = Math.floor(cell / L.cols);
-      const jr = rnd(r.seed * 13 + idx * 7 + 3);
-      const slackX = Math.max(0, L.cw - L.N), slackY = Math.max(0, L.chh - L.N);
-      o.x = R(P.x + (c + 0.5) * L.cw + (jr() - 0.5) * slackX * 0.34 + (L.cols > 1 ? (row % 2 ? 1 : -1) * slackX * 0.28 : 0));
-      o.feet = R(P.y + (row + 1) * L.chh - slackY * 0.25 - 3 - jr() * slackY * 0.35);
-    };
-    r.mons.forEach((m, i) => place(m, i));
-    r.props.forEach((p, i) => place(p, r.mons.length + i));
+      const jr = rnd(r.seed * 13 + cell * 7 + 3);
+      const isSpot = 'kind' in o && SPOT[o.kind];
+      const conf = isSpot ? SPOT[o.kind] : null;
+      if (conf) {
+        if (conf.cell) { o.h = R(L.chh * conf.cell); o.w = R(L.coverW * (o.kind === 'curtain' ? 0.82 : 1.0)); }
+        else { o.w = L.coverW; o.h = R(L.coverW * conf.h); }
+      }
+      const w = conf ? o.w : R(L.coverW * 0.5);
+      const slackX = Math.max(0, L.cw - w);
+      o.x = R(P.x + (c + 0.5) * L.cw + (jr() - 0.5) * slackX * 0.6 + (row % 2 ? 1 : -1) * slackX * 0.15);
+      o.feet = R(P.y + (row + 1) * L.chh - 3 - jr() * Math.max(0, L.chh * 0.08));
+      if (conf && o.kind === 'cloud') o.feet = R(Math.min(o.feet, L.hz + o.h * 0.2));
+      if (conf && o.kind === 'wave') o.feet = R(Math.max(L.hz + o.h * 0.55, Math.min(o.feet, L.hz + o.h * 0.9)));
+    }
     if (r.cel) this.celLayout();
-    if (r.phase !== 'load') { const sz = this.sizes(); for (const m of r.mons) prepare(m.id, sz).then(() => this.keep(m.id, sz[0])).catch(() => {}); }
+    if (r.phase !== 'load') { const sz = this.sizes(); for (const m of this.mons) prepare(m.id, sz).then(() => this.keep(m.id, sz[0])).catch(() => {}); }
   }
   resize() { if (this.r) this.layout(); }
 
-  // ------------------------------------------------------------------ helpers
+  // ------------------------------------------------------------------ geometry
   get target() { const r = this.r; return r && r.ti >= 0 ? r.targets[r.ti] : null; }
-  targetMon() { const id = this.target; return id == null ? null : this.r.mons.find((m) => m.id === id && !m.gone && !m.fly); }
-  lift(m) {
-    // hidden ones peek up now and then; hint peeks higher
-    if (!m.cover) return m.hint * this.L.N * 0.12;
-    const k = Math.max(0, Math.sin(this.t * 0.02 + m.ph * 3));
-    return (k * k * k) * this.L.N * 0.12 + m.hint * this.L.N * 0.28;
+  targetSpot() { const id = this.target; return id == null ? null : this.r.spots.find((s) => s.mon && s.mon.id === id && !s.mon.gone && !s.mon.fly); }
+  targetMon() { const s = this.targetSpot(); return s ? s.mon : null; }
+  coverRect(s) { return { x: s.x - s.w / 2, y: s.feet - s.h, w: s.w, h: s.h }; }
+  /** visible fraction now */
+  frac(s) {
+    const m = s.mon;
+    if (!m || m.gone || m.fly) return 0;
+    let f = m.mode === 'inside' ? 0 : m.f + Math.max(0, Math.sin(this.t * 0.025 + m.ph * 3)) ** 3 * 0.07;
+    f += m.hint * 0.24;
+    if (m.pop > 0) f = Math.max(f, Math.sin(Math.min(1, m.pop) * Math.PI * 0.5) * 1.02 * (m.pop < 1.6 ? 1 : 0) + (m.pop >= 1.6 ? m.f : 0));
+    if (m.hop > 0) f += Math.sin(m.hop * Math.PI) * 0.14;
+    return clamp(f, 0, 1.05);
   }
-  rect(m) {
-    const s = this.spr(m.id, this.L.N), N = this.L.N;
-    const w = s ? s.w : N, h = s ? s.h : N, pad = Math.min(8, R(N * 0.1));
-    const top = m.feet - h - this.lift(m) - pad;
-    return { x: m.x - w / 2 - pad, y: top, w: w + pad * 2, h: m.feet + pad + 4 - top };
+  /** where the sprite is drawn and how it is clipped: {x, y, w, h, clip:{x,y,w,h}} or null */
+  monGeo(s) {
+    const m = s.mon, L = this.L, conf = SPOT[s.kind];
+    const f = this.frac(s);
+    if (f <= 0.001) return null;
+    const sp = this.spr(m.id, L.N);
+    if (!sp) return null;
+    const W = this.app.W;
+    if (conf.side) {
+      const half = R((s.w * conf.side) / 2), edge = s.x + s.side * half;
+      const vw = R(sp.w * Math.min(1.05, f + 0.1));
+      const x = s.side > 0 ? edge + vw - sp.w : edge - vw;
+      const y = s.feet - 2 - sp.h - (m.hint > 0 ? R(m.hint * 3) : 0);
+      const clip = s.side > 0 ? { x: edge, y: 0, w: W, h: this.app.H } : { x: 0, y: 0, w: edge, h: this.app.H };
+      return { x: R(x), y: R(y), w: sp.w, h: sp.h, sp, clip, vis: s.side > 0 ? { x: edge, y, w: vw, h: sp.h } : { x: edge - vw, y, w: vw, h: sp.h } };
+    }
+    const edgeY = R(s.feet - s.h + s.h * conf.edge);
+    const vh = R(sp.h * f);
+    const x = R(s.x + m.ph / 6.28 * 0 + s.off * s.w - sp.w / 2), y = edgeY - vh;
+    return { x, y, w: sp.w, h: sp.h, sp, clip: { x: 0, y: 0, w: W, h: edgeY }, vis: { x, y, w: sp.w, h: Math.min(vh, sp.h) } };
+  }
+  hitRect(s) {
+    const c = this.coverRect(s);
+    let x0 = c.x, y0 = c.y, x1 = c.x + c.w, y1 = c.y + c.h;
+    const g = s.mon ? this.monGeo(s) : null;
+    if (g && g.vis.h > 0) { x0 = Math.min(x0, g.vis.x); y0 = Math.min(y0, g.vis.y); x1 = Math.max(x1, g.vis.x + g.vis.w); y1 = Math.max(y1, g.vis.y + g.vis.h); }
+    if (x1 - x0 < MIN_HIT) { const d = (MIN_HIT - (x1 - x0)) / 2; x0 -= d; x1 += d; }
+    if (y1 - y0 < MIN_HIT) { const d = (MIN_HIT - (y1 - y0)) / 2; y0 -= d; y1 += d; }
+    return { x: x0 - 3, y: y0 - 3, w: x1 - x0 + 6, h: y1 - y0 + 6 };
   }
   hit(x, y) {
     let best = null;
-    for (const m of this.r.mons) {
-      if (m.gone || m.fly || m.appear < 0.5) continue;
-      const q = this.rect(m);
+    for (const s of this.r.spots) {
+      if (s.hidden || s.appear < 0.5) continue;
+      const q = this.hitRect(s);
       if (x < q.x || x > q.x + q.w || y < q.y || y > q.y + q.h) continue;
-      if (!best || m.feet > best.feet + this.L.N * 0.3 || (Math.abs(m.feet - best.feet) <= this.L.N * 0.3 && Math.abs(m.x - x) < Math.abs(best.x - x))) best = m;
+      if (!best || s.feet > best.feet + 6 || (Math.abs(s.feet - best.feet) <= 6 && Math.abs(s.x - x) < Math.abs(best.x - x))) best = s;
     }
     return best;
   }
 
   // ------------------------------------------------------------------ input
+  rustle(s, k = 1, burst = true) {
+    s.rus = Math.max(s.rus, k);
+    if (burst) {
+      const c = SPOT[s.kind].leaf;
+      this.fx.burst(s.x, s.feet - s.h * 0.7, 7, [c, c, '#ffffff'], 1.4);
+    }
+  }
   tap(x, y) {
     const r = this.r, L = this.L;
     if (!r || !L) return;
@@ -177,32 +255,46 @@ export class SeekGame {
     const cd = L.card;
     if (x >= cd.x - 4 && x <= cd.x + cd.w + 4 && y >= cd.y - 4 && y <= cd.y + cd.h + 4) {
       r.cardWob = 1; this.app.sfx('twinkle');
-      const tm = this.targetMon();
-      if (tm && r.phase === 'play') { tm.hint = 1; tm.wob = 0.7; }
+      const ts = this.targetSpot();
+      if (ts && r.phase === 'play') { this.rustle(ts, 0.8); if (ts.mon.mode === 'peek') ts.mon.hint = 0.8; }
       return;
     }
-    const m = this.hit(x, y);
-    if (!m) { this.fx.sparkle(x, y, 2, 6); this.app.sfx('tap'); return; }
-    if (r.phase === 'play' && m.id === this.target) { this.found(m); return; }
-    m.wob = 1;
-    if (r.phase === 'play') {
-      this.app.sfx('nomatch');
-      r.wrong++;
-      if (r.wrong >= 3) r.idle = HINT_AFTER - 20; // a few misses -> help comes quickly
-    } else this.app.sfx('tap');
+    const s = this.hit(x, y);
+    if (!s) { this.fx.sparkle(x, y, 2, 6); this.app.sfx('tap'); return; }
+    const m = s.mon && !s.mon.gone && !s.mon.fly ? s.mon : null;
+    if (r.phase !== 'play') { this.rustle(s, 0.6); this.app.sfx('brush'); return; }
+    if (m && m.id === this.target) { this.found(s); return; }
+    this.rustle(s, 1);
+    if (m && m.mode === 'inside') {
+      // a friend was hiding inside: out it pops and waves, then keeps peeking
+      m.mode = 'peek'; m.pop = 0.001; m.f = Math.max(m.f, 0.42);
+      this.app.sfx('pop'); this.app.sfx('flip');
+      this.fx.stars(s.x, s.feet - s.h, 4, 1.6);
+    } else if (m) {
+      m.hop = 0.001; this.app.sfx('nomatch');
+    } else {
+      // empty: wiggle + a cute surprise
+      s.wob = 1; this.app.sfx('flip'); this.app.sfx('bubble', { seed: 5 + (s.i % 7) * 3 });
+      if (Math.random() < 0.5) this.fx.hearts(s.x, s.feet - s.h, 2); else this.fx.sparkle(s.x, s.feet - s.h, 3, s.w * 0.3);
+    }
+    r.wrong++;
+    if (r.wrong >= 3) r.idle = HINT_AFTER - 20; // a few misses -> help comes quickly
   }
 
-  found(m) {
-    const r = this.r, L = this.L;
-    const s = this.spr(m.id, L.N);
-    const h = s ? s.h : L.N;
-    m.fly = { t: 0, sx: m.x, sy: m.feet - h / 2 - this.lift(m), x: m.x, y: m.feet - h / 2, sc: 1 };
+  found(s) {
+    const r = this.r, L = this.L, m = s.mon;
+    const g = this.monGeo(s);
+    const sp = this.spr(m.id, L.N);
+    const h = sp ? sp.h : L.N;
+    const sx = g ? g.x + g.w / 2 : s.x, sy = g ? g.y + h / 2 : s.feet - s.h;
+    m.fly = { t: 0, sx, sy, x: sx, y: sy, sc: 1 };
     r.wrong = 0; r.idle = 0; r.reveal = 1; r.cardPop = 1;
-    for (const o of r.mons) o.hint = 0;
+    for (const o of this.mons) o.hint = 0;
+    this.rustle(s, 1);
     this.app.sfx('match');
-    this.fx.burst(m.x, m.fly.sy, 22, [PAL.yellow, PAL.white, PAL.pink, PAL.sky], 2.6);
-    this.fx.ring(m.x, m.fly.sy, L.N * 0.6, PAL.white, 22);
-    this.fx.stars(m.x, m.fly.sy, 6, 2.2);
+    this.fx.burst(sx, s.feet - s.h, 22, [PAL.yellow, PAL.white, PAL.pink, PAL.sky], 2.6);
+    this.fx.ring(sx, s.feet - s.h * 0.6, L.N * 0.6, PAL.white, 22);
+    this.fx.stars(sx, s.feet - s.h, 6, 2.2);
     r.phase = 'fly';
   }
 
@@ -256,69 +348,56 @@ export class SeekGame {
     if (r.cardFlip < 1) r.cardFlip = Math.min(1, r.cardFlip + dt / 18);
 
     if (r.phase === 'intro') {
-      let all = true, popped = 0;
-      for (const m of r.mons) {
-        const was = m.appear;
-        if (r.pt >= m.delay) m.appear = Math.min(1, m.appear + dt / 14);
-        if (was === 0 && m.appear > 0) { popped++; if (m.k < 5) this.app.sfx('bubble', { seed: 3 + m.k * 5 }); this.fx.sparkle(m.x, m.feet - L.N * 0.4, 2, L.N * 0.3); }
-        if (m.appear < 1) all = false;
+      let all = true;
+      for (const s of r.spots) {
+        const was = s.appear;
+        if (r.pt >= s.delay) s.appear = Math.min(1, s.appear + dt / 12);
+        if (was === 0 && s.appear > 0 && s.i < 6 && s.i % 2 === 0) this.app.sfx('bubble', { seed: 3 + s.i * 5 });
+        if (s.appear < 1) all = false;
       }
       if (all) { r.phase = 'play'; this.flipTo(0); }
     }
 
-    for (const m of r.mons) {
-      if (m.wob > 0) m.wob = Math.max(0, m.wob - dt / 34);
-      if (m.hint > 0) m.hint = Math.max(0, m.hint - dt / 70);
-      if (m.hop > 0) { m.hop += dt / 26; if (m.hop >= 1) m.hop = 0; }
-      if (m.fly) {
-        const f = m.fly; f.t += dt;
-        if (f.t < 26) {
-          const k = f.t / 26;
-          f.x = f.sx; f.y = f.sy - Math.sin(k * Math.PI * 0.5) * L.N * 0.55; f.sc = 1 + 0.25 * Math.sin(k * Math.PI * 0.5);
-          if (((f.t / 6) | 0) !== (((f.t - dt) / 6) | 0)) this.fx.sparkle(f.x, f.y, 2, L.N * 0.35);
-        } else {
-          const sl = L.slots[r.found.length] || L.slots[2];
-          const k = easeIO(Math.min(1, (f.t - 26) / 30));
-          const x0 = f.sx, y0 = f.sy - L.N * 0.55;
-          f.x = x0 + (sl.x - x0) * k; f.y = y0 + (sl.y - y0) * k - Math.sin(k * Math.PI) * L.N * 0.3;
-          f.sc = 1.25 + (L.slotN / L.N - 1.25) * k;
-          if (((f.t / 4) | 0) !== (((f.t - dt) / 4) | 0)) this.fx.sparkle(f.x, f.y, 1, 4);
-          if (f.t >= 56) this.landed(m);
+    for (const s of r.spots) {
+      if (s.rus > 0) s.rus = Math.max(0, s.rus - dt / 30);
+      if (s.wob > 0) s.wob = Math.max(0, s.wob - dt / 30);
+      const m = s.mon;
+      if (m) {
+        if (m.hint > 0) m.hint = Math.max(0, m.hint - dt / 70);
+        if (m.hop > 0) { m.hop += dt / 30; if (m.hop >= 1) m.hop = 0; }
+        if (m.pop > 0) { m.pop += dt / 22; if (m.pop >= 1.6 && m.pop < 1.6 + dt / 22) this.fx.sparkle(s.x, s.feet - s.h, 2, 8); if (m.pop >= 2.6) m.pop = 0; }
+        // something wiggles inside now and then (a gentle clue)
+        if (m.mode === 'inside' && !m.gone && r.phase === 'play') {
+          s.amb -= dt;
+          if (s.amb <= 0) { s.amb = 360 + Math.random() * 360; this.rustle(s, 0.45, false); this.app.sfx('brush'); }
         }
+        if (m.fly) this.updFly(s, m, dt);
       }
     }
-    // occasional happy hop of a random bystander
-    if (r.phase === 'play' && Math.random() < 0.004 * dt) {
-      const pool = r.mons.filter((m) => !m.gone && !m.fly && !m.cover && m.hop === 0);
-      if (pool.length) pool[(Math.random() * pool.length) | 0].hop = 0.001;
-    }
 
-    // idle hint
+    // idle hint: the target's hiding spot rustles
     if (r.phase === 'play') {
       r.idle += dt;
       if (r.idle > HINT_AFTER) {
         r.hintT -= dt;
         if (r.hintT <= 0) {
           r.hintT = HINT_EVERY;
-          const tm = this.targetMon();
-          if (tm) {
-            tm.hint = 1; tm.wob = 0.8; r.cardWob = 0.6;
-            const s = this.spr(tm.id, L.N);
-            this.fx.sparkle(tm.x, tm.feet - (s ? s.h : L.N) - L.N * 0.1, 3, L.N * 0.35);
-            this.app.sfx('twinkle', { note: 0 });
+          const ts = this.targetSpot();
+          if (ts) {
+            this.rustle(ts, 1); ts.mon.hint = 1; r.cardWob = 0.6;
+            this.fx.sparkle(ts.x, ts.feet - ts.h - 4, 3, ts.w * 0.35);
+            this.app.sfx('brush'); this.app.sfx('twinkle', { note: 0 });
           }
         }
       }
     }
 
-    // celebration
     const c = r.cel;
     if (c) {
       c.t += dt;
       if (c.t > 6 && !c.jingle) { c.jingle = true; this.app.sfx('done'); this.fx.confetti(this.app.W, 80); }
       c.dancers.forEach((d) => {
-        const st = d.i * 10;
-        if (c.t > 40 + st && d.hop === 0 && ((c.t + d.i * 13) % 48) < dt) d.hop = 0.001;
+        if (c.t > 40 + d.i * 10 && d.hop === 0 && ((c.t + d.i * 13) % 48) < dt) d.hop = 0.001;
         if (d.hop > 0) { d.hop += dt / 28; if (d.hop >= 1) d.hop = 0; }
       });
       if (c.t > 60 && ((c.t / 60) | 0) !== (((c.t - dt) / 60) | 0)) { const d = c.dancers[(Math.random() * c.dancers.length) | 0]; this.fx.stars(d.x, d.y - L.celN * 0.6, 4, 1.6); }
@@ -326,62 +405,96 @@ export class SeekGame {
     }
     this.fx.update(dt);
   }
+  updFly(s, m, dt) {
+    const L = this.L, r = this.r, f = m.fly;
+    f.t += dt;
+    if (f.t < 26) {
+      const k = f.t / 26;
+      f.x = f.sx; f.y = f.sy - Math.sin(k * Math.PI * 0.5) * L.N * 0.6; f.sc = 1 + 0.25 * Math.sin(k * Math.PI * 0.5);
+      if (((f.t / 6) | 0) !== (((f.t - dt) / 6) | 0)) this.fx.sparkle(f.x, f.y, 2, L.N * 0.35);
+    } else {
+      const sl = L.slots[r.found.length] || L.slots[2];
+      const k = easeIO(Math.min(1, (f.t - 26) / 30));
+      const x0 = f.sx, y0 = f.sy - L.N * 0.6;
+      f.x = x0 + (sl.x - x0) * k; f.y = y0 + (sl.y - y0) * k - Math.sin(k * Math.PI) * L.N * 0.3;
+      f.sc = 1.25 + (L.slotN / L.N - 1.25) * k;
+      if (((f.t / 4) | 0) !== (((f.t - dt) / 4) | 0)) this.fx.sparkle(f.x, f.y, 1, 4);
+      if (f.t >= 56) this.landed(m);
+    }
+  }
 
   // ------------------------------------------------------------------ draw
   draw(ctx) {
     const a = this.app, r = this.r, L = this.L;
     if (!r || !L) { ctx.fillStyle = PAL.paper; ctx.fillRect(0, 0, a.W, a.H); return; }
     ctx.drawImage(backdrop(r.theme, a.W, a.H, L.hz, r.seed % 5, L.card), 0, 0);
-    // scene: props + Pokémon by depth
     const items = [];
-    for (const p of r.props) items.push({ y: p.feet, f: () => this.drawProp(ctx, p) });
-    for (const m of r.mons) if (!m.gone && !m.fly) items.push({ y: m.feet, f: () => this.drawMon(ctx, m) });
+    for (const d of r.decor) if (!d.hidden) items.push({ y: d.feet, f: () => this.drawDecor(ctx, d) });
+    for (const s of r.spots) if (!s.hidden) items.push({ y: s.feet + (SPOT[s.kind].sky ? -1000 : 0), f: () => this.drawSpot(ctx, s) });
     items.sort((p, q) => p.y - q.y);
     for (const it of items) it.f();
+    this.drawBugs(ctx);
     if (r.cel) this.drawCelBack(ctx);
     this.drawCard(ctx);
-    for (const m of r.mons) if (m.fly) this.drawFly(ctx, m);
+    for (const s of r.spots) if (s.mon && s.mon.fly) this.drawFly(ctx, s.mon);
     if (r.cel) this.drawCel(ctx);
     this.fx.draw(ctx);
   }
 
-  drawProp(ctx, p) {
-    const N = this.L.N, k = Math.min(1, this.r.pt / 12);
-    const c = prop(p.kind, N * 0.62, N * 0.42, p.seed);
+  drawDecor(ctx, d) {
+    const L = this.L, k = Math.min(1, this.r.pt / 12);
     if (k <= 0) return;
-    ctx.drawImage(c, R(p.x - c.width / 2), R(p.feet - c.height + 3));
+    const c = prop(d.kind, L.coverW * 0.46, L.coverW * 0.34, d.seed);
+    ctx.drawImage(c, R(d.x - c.width / 2), R(d.feet - c.height + 2));
   }
 
-  drawMon(ctx, m) {
-    const L = this.L, N = L.N;
-    const s = this.spr(m.id, N);
-    const ap = m.appear;
+  drawSpot(ctx, s) {
+    const ap = s.appear;
     if (ap <= 0) return;
-    // ground shadow
-    const shw = R(N * 0.3 * Math.min(1, ap));
-    ctx.fillStyle = 'rgba(74,44,42,0.16)';
-    ctx.fillRect(R(m.x) - shw, m.feet - 1, shw * 2, 3); ctx.fillRect(R(m.x) - shw + 3, m.feet + 2, shw * 2 - 6, 1);
-    if (!s) return;
+    const m = s.mon;
+    // the hiding Pokémon (clipped to what peeks out)
+    if (m && !m.gone && !m.fly) {
+      const g = this.monGeo(s);
+      if (g) {
+        ctx.save();
+        ctx.beginPath(); ctx.rect(g.clip.x, g.clip.y, g.clip.w, g.clip.h); ctx.clip();
+        const wob = m.hop > 0 ? R(Math.sin(m.hop * 20) * (1 - m.hop) * 3) : 0;
+        const k = backOut(Math.min(1, ap));
+        const h = R(g.h * k);
+        if (m.hint > 0.3) { ctx.globalAlpha = 0.6 * m.hint; ctx.drawImage(g.sp.rim, g.x - 1 + wob, g.y - 1 + (g.h - h), g.w + 2, h + 2); ctx.globalAlpha = 1; }
+        ctx.drawImage(g.sp.img, g.x + wob, g.y + (g.h - h), g.w, h);
+        ctx.restore();
+      }
+    }
+    // the hiding object, rustling / wiggling
+    const c = prop(s.kind, s.w, s.h, s.seed);
     const k = backOut(Math.min(1, ap));
-    const breath = Math.sin(this.t * 0.06 + m.ph) * 0.025;
-    const hp = m.hop > 0 ? Math.sin(m.hop * Math.PI) : 0;
-    const sx = (1 - breath) * (m.hop > 0 && m.hop < 0.12 ? 1.08 : 1), sy = (1 + breath) * k * (m.hop > 0 && m.hop < 0.12 ? 0.9 : 1);
-    const w = R(s.w * sx), h = Math.max(1, R(s.h * sy));
-    const wob = m.wob > 0 ? Math.sin(m.wob * 26) * m.wob * N * 0.07 : 0;
-    const lift = this.lift(m) + hp * N * 0.18;
-    const x = R(m.x - w / 2 + wob), y = R(m.feet - h - lift);
-    if (m.hint > 0.2 && !m.cover) { ctx.globalAlpha = 0.55 * m.hint; ctx.drawImage(s.rim, x - 1, y - 1, w + 2, h + 2); ctx.globalAlpha = 1; }
-    ctx.drawImage(s.img, x, y, w, h);
-    if (m.cover) {
-      const cw = R(Math.max(N * 0.9, s.w * 1.08)), chh = R(Math.max(10, Math.min(s.h * 0.56, N * 0.55)));
-      const c = prop(m.cover.kind, cw, chh, m.cover.seed);
-      ctx.drawImage(c, R(m.x - c.width / 2 + m.cover.side * N * 0.08), m.feet - c.height + 5);
+    const rus = s.rus, wob = s.wob;
+    const dx = R(Math.sin(this.t * 0.9) * rus * 2.2 + Math.sin(wob * 22) * wob * 3);
+    const sq = Math.sin(rus * Math.PI) * 0.05 + (wob > 0 ? Math.sin(wob * 14) * wob * 0.05 : 0);
+    const w = R(c.width * (1 + sq)), h = R(c.height * (1 - sq) * k);
+    if (h < 1) return;
+    const fl = SPOT[s.kind].sky ? 0 : 1;
+    if (fl && !SPOT[s.kind].side) { ctx.fillStyle = 'rgba(74,44,42,0.14)'; ctx.fillRect(R(s.x - w * 0.42), s.feet - 1, R(w * 0.84), 3); }
+    const bob = s.kind === 'cloud' ? R(Math.sin(this.t * 0.03 + s.seed) * 2) : s.kind === 'wave' ? R(Math.sin(this.t * 0.06 + s.seed) * 1.5) : 0;
+    ctx.drawImage(c, R(s.x - w / 2) + dx, R(s.feet - h + 1) + bob, w, h);
+  }
+
+  drawBugs(ctx) {
+    const r = this.r, P = this.L.P, t = this.t;
+    for (const b of r.bugs) {
+      const x = R(P.x + P.w * (0.5 + 0.45 * Math.sin(t * 0.004 * b.sp + b.ph))), y = R(P.y + P.h * (0.35 + 0.3 * Math.sin(t * 0.007 * b.sp + b.ph * 2)) + Math.sin(t * 0.15 + b.ph) * 3);
+      const fl = ((t / 6) | 0) % 2;
+      ctx.fillStyle = PAL.ink; ctx.fillRect(x, y - 1, 1, 4);
+      ctx.fillStyle = b.col;
+      if (fl) { ctx.fillRect(x - 3, y - 2, 3, 3); ctx.fillRect(x + 1, y - 2, 3, 3); ctx.fillRect(x - 2, y + 1, 2, 2); ctx.fillRect(x + 1, y + 1, 2, 2); }
+      else { ctx.fillRect(x - 1, y - 3, 1, 4); ctx.fillRect(x + 1, y - 3, 1, 4); }
     }
   }
 
   drawFly(ctx, m) {
     const L = this.L, f = m.fly;
-    const s = f.t < 26 ? this.spr(m.id, L.N) : this.spr(m.id, L.N);
+    const s = this.spr(m.id, L.N);
     if (!s) return;
     const w = Math.max(2, R(s.w * f.sc)), h = Math.max(2, R(s.h * f.sc));
     const x = R(f.x - w / 2), y = R(f.y - h / 2);
