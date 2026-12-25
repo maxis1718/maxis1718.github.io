@@ -17,10 +17,11 @@ const backOut = (p) => { const q = p - 1, k = 1.7; return 1 + (k + 1) * q * q * 
 const easeOut = (k) => 1 - (1 - k) ** 3;
 
 const LEVELS = [
-  { N: 10, K: 3, outline: false, hi: 10, noise: 0 },
-  { N: 14, K: 4, outline: true, hi: 14, noise: 0.6 },
-  { N: 18, K: 5, outline: true, hi: 18, noise: 1.6 },
-  { N: 24, K: 6, outline: true, hi: 24, noise: 2.6 },
+  // K = crate colours incl. the pale background (and the dark outline when on)
+  { N: 10, K: 4, outline: true, hi: 10, noise: 0 },
+  { N: 14, K: 5, outline: true, hi: 14, noise: 0.6 },
+  { N: 18, K: 6, outline: true, hi: 18, noise: 1.6 },
+  { N: 24, K: 7, outline: true, hi: 24, noise: 2.6 },
 ];
 const PER_LEVEL = 5;
 const SLOTS0 = 5, SLOTS_MAX = 7;
@@ -47,8 +48,8 @@ export class AntGame {
   }
 
   // ------------------------------------------------------------------ rounds
-  newRound() {
-    const lv = this.lv, cfg = LEVELS[lv], id = this.nextId();
+  newRound(forceId) {
+    const lv = this.lv, cfg = LEVELS[lv], id = forceId || this.nextId();
     const r = (this.r = {
       id, lv, cfg, N: cfg.N, phase: 'load', pt: 0, seed: ++this.seed,
       cells: null, pal: null, res: null, fl: null, dirty: true, redraw: true, picC: null,
@@ -115,9 +116,10 @@ export class AntGame {
       L.ground = { x: L.pic.x, y: py + size, w: size, h: G };
       const rx = Lw + 4, rw = W - rx - 10;
       const S = clamp(Math.floor(rw / 5.8), 30, 56);
-      L.S = S; L.slotY = top + 8; L.slotX0 = rx; L.slotW = rw;
+      const peek = R(S * 0.3), blockH = S + 22 + S + 3 * peek;
+      L.S = S; L.slotY = top + 4 + Math.max(0, R((H - top - 10 - blockH) * 0.4)); L.slotX0 = rx; L.slotW = rw;
       L.qY = L.slotY + S + 22; L.qX0 = rx; L.qW = rw;
-      L.peek = clamp(R((H - L.qY - S - 10) / 3), 7, R(S * 0.45));
+      L.peek = peek;
       L.nCols = rw >= 240 ? 5 : 4;
     }
     // slots

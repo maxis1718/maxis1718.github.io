@@ -25,16 +25,26 @@ function cdist(a, b) {
   const rm = (a[0] + b[0]) / 2, dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2];
   return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
 }
+// CIE Lab distance (for snapping to the candy palette: keeps hue families right, grey stays grey)
+function lab(c) {
+  const f = (v) => { v /= 255; return v > 0.04045 ? ((v + 0.055) / 1.055) ** 2.4 : v / 12.92; };
+  const r = f(c[0]), g = f(c[1]), b = f(c[2]);
+  let x = (r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047, y = r * 0.2126 + g * 0.7152 + b * 0.0722, z = (r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883;
+  const h = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  x = h(x); y = h(y); z = h(z);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+function ldist(a, b) { const A = lab(a), B = lab(b); return Math.hypot((A[0] - B[0]) * 0.7, A[1] - B[1], A[2] - B[2]); }
 // candy-up a colour so blocks look like toys: more saturation, lightness kept in a friendly band
 function candy(c) {
   let [h, s, l] = rgbToHsl(c[0], c[1], c[2]);
-  if (s > 0.12) s = Math.min(1, s * 1.25 + 0.06);
-  l = Math.max(0.3, Math.min(0.82, l * 1.04 + 0.02));
+  if (s > 0.1) s = Math.min(1, s * 1.35 + 0.1);
+  l = Math.max(0.3, Math.min(0.84, l * 1.06 + 0.03));
   return hslToRgb(h, s, l);
 }
 const CANDY = [
   ['#ff6b6b'], ['#ffa94d'], ['#ffd43b'], ['#8ce99a'], ['#2fb565'], ['#38d9a9'], ['#4dabf7'], ['#3b5bdb'], ['#b197fc'],
-  ['#7048e8'], ['#f783ac'], ['#c2255c'], ['#a0703c'], ['#ffe8cc'], ['#f1f3f5'], ['#adb5bd'], ['#343a40', 1],
+  ['#7048e8'], ['#f783ac'], ['#c2255c'], ['#a0703c'], ['#f1f3f5'], ['#adb5bd'], ['#343a40', 1],
 ].map(([h, dark]) => ({ rgb: [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)], dark: !!dark }));
 const BG_CANDIDATES = [[214, 236, 255], [212, 246, 230], [236, 226, 255], [255, 224, 236], [255, 240, 196], [226, 232, 238]];
 const OUTLINE = [61, 43, 58];
@@ -49,7 +59,7 @@ function rng(seed) { let s = (seed * 2654435761) >>> 0 || 1; return () => ((s = 
  */
 export function buildPicture(img, N, K, outline, seed = 1) {
   const fgK = Math.max(1, K - 1 - (outline ? 1 : 0));
-  const m = 1, inner = N - 2 * m;
+  const m = outline ? 1 : 0, inner = N - 2 * m;
   const cells = new Int8Array(N * N).fill(-1);
   const cols = new Array(N * N).fill(null);
   if (img) {
@@ -97,7 +107,7 @@ export function buildPicture(img, N, K, outline, seed = 1) {
   const rnd = rng(seed);
   let cents = [];
   if (pts.length) {
-    cents.push(cols[pts[(rnd() * pts.length) | 0]].slice());
+    { const m = [0, 0, 0]; for (const p of pts) { m[0] += cols[p][0]; m[1] += cols[p][1]; m[2] += cols[p][2]; } cents.push(m.map((v) => v / pts.length)); }
     while (cents.length < fgK) {
       let best = -1, bi = 0;
       for (const p of pts) { let md = 1e9; for (const c of cents) md = Math.min(md, cdist(cols[p], c)); if (md > best) { best = md; bi = p; } }
@@ -116,9 +126,9 @@ export function buildPicture(img, N, K, outline, seed = 1) {
     while (changed && cents.length > 1) {
       changed = false;
       const cnt = cents.map(() => 0); for (const p of pts) cnt[asg[p]]++;
-      let small = cnt.findIndex((n) => n < Math.max(3, pts.length * 0.04));
+      let small = cnt.findIndex((n) => n < Math.max(2, pts.length * 0.02));
       let pair = null;
-      for (let a = 0; a < cents.length && !pair; a++) for (let b = a + 1; b < cents.length; b++) if (cdist(cents[a], cents[b]) < 70) { pair = [a, b]; break; }
+      for (let a = 0; a < cents.length && !pair; a++) for (let b = a + 1; b < cents.length; b++) if (cdist(cents[a], cents[b]) < 70 || ldist(candy(cents[a]), candy(cents[b])) < 14) { pair = [a, b]; break; }
       const kill = small >= 0 ? small : pair ? (cnt[pair[0]] < cnt[pair[1]] ? pair[0] : pair[1]) : -1;
       if (kill >= 0) {
         cents.splice(kill, 1);
@@ -138,18 +148,24 @@ export function buildPicture(img, N, K, outline, seed = 1) {
       if (bn >= 3) cells[i] = bv;
     }
   }
-  // palette: snap clusters to clearly different candy colours (biggest cluster chooses first) so every crate
-  // colour is easy to tell apart for a toddler
-  const cnt = cents.map(() => 0); for (let i = 0; i < N * N; i++) if (cells[i] >= 0) cnt[cells[i]]++;
-  const cand = CANDY.filter((c) => !(outline && c.dark));
-  const taken = new Set();
-  let rgb = cents.map(() => null);
-  cents.map((c, i) => i).sort((x, y) => cnt[y] - cnt[x]).forEach((ci) => {
-    let bi = -1, bd = 1e9;
-    cand.forEach((c, k) => { if (taken.has(k)) return; const d = cdist(cents[ci], c.rgb); if (d < bd) { bd = d; bi = k; } });
-    if (bi < 0) { rgb[ci] = candy(cents[ci]); return; }
-    taken.add(bi); rgb[ci] = cand[bi].rgb;
-  });
+  // palette: candy-fied real colours, then pushed apart (lightness) until every pair is easy to tell apart
+  let rgb = cents.map(candy);
+  const hsl = rgb.map((c) => rgbToHsl(c[0], c[1], c[2]));
+  for (let it = 0; it < 40; it++) {
+    let moved = false;
+    for (let a = 0; a < hsl.length; a++) for (let b = a + 1; b < hsl.length; b++) {
+      const A = hslToRgb(...hsl[a]), B = hslToRgb(...hsl[b]);
+      if (ldist(A, B) >= 40) continue;
+      const [lo, hi2] = hsl[a][2] <= hsl[b][2] ? [a, b] : [b, a];
+      hsl[lo][2] = Math.max(Math.min(hsl[lo][2], 0.36), hsl[lo][2] - 0.03); hsl[hi2][2] = Math.min(Math.max(hsl[hi2][2], 0.8), hsl[hi2][2] + 0.03);
+      if (hsl[lo][1] > 0.15) hsl[lo][1] = Math.min(1, hsl[lo][1] + 0.02);
+      moved = true;
+    }
+    if (!moved) break;
+  }
+  rgb = hsl.map((h) => hslToRgb(...h));
+  // gently snap to a kit candy colour when one is very close (cleaner, matches the park palette)
+  rgb = rgb.map((c) => { let best = null, bd = 14; for (const k of CANDY) { const d = ldist(c, k.rgb); if (d < bd) { bd = d; best = k.rgb; } } return best || c; });
   // order fg colours light->dark for stable look
   const order = rgb.map((c, i) => i).sort((a, b) => rgbToHsl(...rgb[b])[2] - rgbToHsl(...rgb[a])[2]);
   const remap = new Int8Array(rgb.length); order.forEach((o, i) => (remap[o] = i));

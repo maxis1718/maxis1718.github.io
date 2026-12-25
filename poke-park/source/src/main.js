@@ -51,6 +51,7 @@ const app = {
   home() { this.go('hub'); },
   openGuessGame() { try { window.location.href = '../guess-poke/'; } catch (e) {} },
   openMahjong() { try { window.location.href = '../mahjong-kids/'; } catch (e) {} },
+  openBirdie() { try { window.location.href = '../birdie/'; } catch (e) {} },
   // shared chrome rects (buffer px) — games keep these corners free
   chrome: { home: { x: 4, y: 4, w: 26, h: 26 }, mute: { x: 0, y: 4, w: 26, h: 26 } },
   safeTop: 34,
