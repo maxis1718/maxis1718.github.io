@@ -1,7 +1,8 @@
-// 泡泡 — two modes, chosen on entry with two big picture buttons (last choice remembered and glowing):
+// 泡泡 — two modes. Entering ALWAYS starts 點點消 (tap) — playtest: she picked 轉珠 from the big menu and got stuck.
 //   tap   (點點消): tap a same-colour group to pop it          -> ./bubbles/tap.js
 //   swipe (轉珠)  : drag an orb around, line up 3+ for combos   -> ./bubbles/swipe.js
-// A small button next to HOME goes back to the mode picker.
+// 轉珠 is only reachable through a small mode toggle at the top right (next to SOUND, far from HOME).
+// The old two-tile picker (picTap / picSwipe) is kept only for the toggle's look; it is no longer shown.
 import { drawBg, drawTile, drawPanel, PAL } from '../ui/kit.js';
 import { FX } from '../ui/fx.js';
 import { prepare, pixelSprite } from '../core/poke.js';
@@ -18,12 +19,13 @@ export class BubbleGame {
     const m = app.store.get('bubbles.mode');
     this.last = MODES[m] ? m : 'tap';
     this.mode = null; this.modeName = null; this.press = { tap: 0, swipe: 0, sw: 0 }; this.picked = null;
-    this.sw = { x: 36, y: 4, w: 26, h: 26 };
+    this.sw = { x: 0, y: 4, w: 26, h: 26 };
     this.tiles = {};
   }
   enter() {
     this.app.bgm('balls');
     for (const id of [25, 7, 1, 4]) prepare(id, [24]).catch(() => {});
+    this.start('tap', true);
   }
   exit() { if (this.mode) this.mode.exit(); }
   resize(W, H) {
@@ -32,6 +34,8 @@ export class BubbleGame {
   }
   layout() {
     const a = this.app, W = a.W, H = a.H, land = W > H * 1.05;
+    // mode toggle: top right, just left of SOUND (HOME is top-left -> ≥ 60 px apart on every screen)
+    this.sw.x = W - 30 - 10 - this.sw.w;
     const top = a.safeTop + 8;
     if (land) {
       const s = Math.min(R((W - 60) / 2), H - top - 30, 240);
@@ -47,7 +51,10 @@ export class BubbleGame {
       this.tiles.swipe = { x, y: y0 + s + gap, w: s, h: s };
     }
   }
-  start(name) {
+  start(name, silent) {
+    if (this.mode) this.mode.exit();
+    this.fx.clear();
+    if (!silent) this.app.sfx('whoosh');
     this.app.store.set('bubbles.mode', name);
     this.last = name;
     this.mode = new MODES[name](this.app);
@@ -68,7 +75,7 @@ export class BubbleGame {
     if (this.mode) {
       const s = this.sw, pass = [];
       for (const e of events) {
-        if (e.t === 'down' && e.x >= s.x - 3 && e.x <= s.x + s.w + 5 && e.y >= s.y - 4 && e.y <= s.y + s.h + 5) { this.press.sw = 1; this.app.sfx('tap'); this.toMenu(); return; }
+        if (e.t === 'down' && e.x >= s.x - 3 && e.x <= s.x + s.w + 3 && e.y >= s.y - 4 && e.y <= s.y + s.h + 4) { this.press.sw = 1; this.app.sfx('tap'); this.start(this.modeName === 'tap' ? 'swipe' : 'tap'); return; }
         pass.push(e);
       }
       this.mode.update(dt, pass);

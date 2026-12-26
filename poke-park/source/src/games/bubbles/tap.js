@@ -17,7 +17,7 @@ const CLASH = [['red', 'pink'], ['blue', 'purple'], ['pink', 'purple']];
 const BUDDY = { yellow: 25, green: 1, red: 4, blue: 7, pink: 39, purple: 94, white: 235 };
 const FAV = [25, 1, 4, 7, 393, 235, 702];
 const FEAT = FAV.concat(ROSTER.filter((p) => BCOL[p.color] && p.color !== 'white' && !FAV.includes(p.id)).slice(0, 40).map((p) => p.id));
-const HINT_AFTER = 480, AUTO_NEXT = 360;
+const HINT_AFTER = 360, AUTO_NEXT = 360;
 const backOut = (p) => { const q = p - 1, k = 1.6; return 1 + (k + 1) * q * q * q + k * q * q; };
 
 // The sfx engine transposes every effect by a seeded random step; pick seeds so the chain really climbs.

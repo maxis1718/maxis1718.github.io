@@ -3,8 +3,9 @@
 // (top of the head / ears from behind, a tail or hand from beside a trunk or curtain); some are completely inside and
 // only come out when she taps their hiding spot (it rustles; empty spots just wiggle with a cute sound). The wanted
 // card shows whom to find (colour; silhouette on the top level). Right one -> pops out with sparkles and flies into a
-// slot on the card. Wrong one -> peeks up, wiggles, soft sound, no penalty. Idle 10 s (or a few misses) -> the target's
-// hiding spot rustles. 3 finds = round -> the friends dance, confetti, next scene. Sound effects only.
+// slot on the card. Wrong one -> peeks up, wiggles, soft sound, no penalty. Idle 8 s (or a few misses) -> the target's
+// hiding spot shakes + sparkles. Tapping the wanted card wiggles + lights it up (and nudges the target's spot).
+// Every spot (and its peeking friend) stays inside a safe rect: below the top 44 px chrome/badge, never cut by edges. 3 finds = round -> the friends dance, confetti, next scene. Sound effects only.
 // Ramp (core/progress.js Ladder: remembered between visits, warm-up round one level easier; 5 pts per level): half visible -> a third + 1 inside -> a quarter + 2 inside
 // (a target may be inside) -> only ears/tail + look-alikes + silhouette card.
 import { drawPanel, drawStar, roundRect, PAL } from '../ui/kit.js';
@@ -23,7 +24,7 @@ const STAGES = [
   { spots: 12, mons: 7, inside: 2, tIn: 1, f: 0.19, alike: true, sil: true },
 ];
 const PER = 5;
-const HINT_AFTER = 600, HINT_EVERY = 120, AUTO_NEXT = 330, TAP_NEXT = 80, MIN_HIT = 44;
+const HINT_AFTER = 480, HINT_EVERY = 120, AUTO_NEXT = 330, TAP_NEXT = 80, MIN_HIT = 44;
 const backOut = (p) => { const q = p - 1, k = 1.7; return 1 + (k + 1) * q * q * q + k * q * q; };
 const easeIO = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -173,11 +174,37 @@ export class SeekGame {
       o.feet = R(P.y + (row + 1) * L.chh - 3 - jr() * Math.max(0, L.chh * 0.08));
       if (conf && o.kind === 'cloud') o.feet = R(Math.min(o.feet, L.hz + o.h * 0.2));
       if (conf && o.kind === 'wave') o.feet = R(Math.max(L.hz + o.h * 0.55, Math.min(o.feet, L.hz + o.h * 0.9)));
+      this.keepSafe(o, conf, w);
     }
     if (r.cel) this.celLayout();
     if (r.phase !== 'load') { const sz = this.sizes(); for (const m of this.mons) prepare(m.id, sz).then(() => this.keep(m.id, sz[0])).catch(() => {}); }
   }
   resize() { if (this.r) this.layout(); }
+  // Safe rect: top 44 px belong to HOME / SOUND / level badge; nothing may be cut by the screen edges. Pushes a spot
+  // (cover + the friend peeking out of it, with room for the hint lift) back inside.
+  safeRect() {
+    const a = this.app, L = this.L, cd = L && L.card;
+    // portrait: the wanted card sits at the top centre -> nothing may peek up behind it either
+    const y0 = cd && !L.land ? Math.max(44, cd.y + cd.h + 4) : 44;
+    return { x0: 6, y0, x1: a.W - 6, y1: a.H - 4 };
+  }
+  keepSafe(o, conf, w) {
+    const S = this.safeRect(), L = this.L, N = L.N;
+    let eL = w / 2, eR = w / 2, top;
+    if (conf && conf.side) {
+      const half = R((w * conf.side) / 2) + R(N * 0.9);
+      if (o.side > 0) eR = Math.max(eR, half); else eL = Math.max(eL, half);
+      top = Math.min(o.feet - o.h, o.feet - N - 8);
+    } else if (conf) {
+      const reach = Math.abs(o.off || 0) * w + N / 2 + 2;
+      eL = Math.max(eL, reach); eR = Math.max(eR, reach);
+      top = Math.min(o.feet - o.h, R(o.feet - o.h + o.h * conf.edge) - R(N * 0.8));
+    } else top = o.feet - R(L.coverW * 0.6);
+    if (o.x - eL < S.x0) o.x = R(S.x0 + eL);
+    if (o.x + eR > S.x1) o.x = R(S.x1 - eR);
+    if (top < S.y0) o.feet = R(Math.min(S.y1, o.feet + (S.y0 - top)));
+    if (o.feet > S.y1) o.feet = S.y1;
+  }
 
   // ------------------------------------------------------------------ geometry
   get target() { const r = this.r; return r && r.ti >= 0 ? r.targets[r.ti] : null; }
@@ -257,7 +284,8 @@ export class SeekGame {
     }
     const cd = L.card;
     if (x >= cd.x - 4 && x <= cd.x + cd.w + 4 && y >= cd.y - 4 && y <= cd.y + cd.h + 4) {
-      r.cardWob = 1; this.app.sfx('twinkle');
+      r.cardWob = 1; r.cardHl = 1; r.cardPop = 1; this.app.sfx('twinkle');
+      this.fx.sparkle(cd.x + cd.w / 2, cd.y + cd.h * 0.4, 5, cd.w * 0.45);
       const ts = this.targetSpot();
       if (ts && r.phase === 'play') { this.rustle(ts, 0.8); if (ts.mon.mode === 'peek') ts.mon.hint = 0.8; }
       return;
@@ -353,6 +381,7 @@ export class SeekGame {
     if (r.phase === 'play' || r.phase === 'fly') r.time += dt;
     r.cardWob = Math.max(0, r.cardWob - dt / 30);
     r.cardPop = Math.max(0, r.cardPop - dt / 18);
+    r.cardHl = Math.max(0, (r.cardHl || 0) - dt / 50);
     if (r.cardFlip < 1) r.cardFlip = Math.min(1, r.cardFlip + dt / 18);
 
     if (r.phase === 'intro') {
@@ -387,6 +416,8 @@ export class SeekGame {
     if (r.phase === 'play') {
       r.idle += dt;
       if (r.idle > HINT_AFTER) {
+        const hs = this.targetSpot();
+        if (hs && ((r.idle / 18) | 0) !== (((r.idle - dt) / 18) | 0)) { this.fx.sparkle(hs.x + (Math.random() - 0.5) * hs.w * 0.6, hs.feet - hs.h * (0.3 + Math.random() * 0.6), 1, 4); hs.rus = Math.max(hs.rus, 0.35); }
         r.hintT -= dt;
         if (r.hintT <= 0) {
           r.hintT = HINT_EVERY;
@@ -515,9 +546,14 @@ export class SeekGame {
   drawCard(ctx) {
     const r = this.r, L = this.L, cd = L.card, t = this.t;
     const pop = r.cardPop > 0 ? Math.sin(r.cardPop * Math.PI) * 3 : 0;
-    const wob = r.cardWob > 0 ? R(Math.sin(r.cardWob * 20) * r.cardWob * 3) : 0;
+    const wob = r.cardWob > 0 ? R(Math.sin(r.cardWob * 20) * r.cardWob * 5) : 0;
     const bob = r.phase === 'cel' ? 0 : R(Math.sin(t * 0.05) * 1.5);
     const x = cd.x + wob, y = cd.y + bob - R(pop);
+    if (r.cardHl > 0) { // glow ring when she taps the card
+      ctx.globalAlpha = Math.min(1, r.cardHl * 1.4);
+      roundRect(ctx, x - 4, y - 4, cd.w + 8, cd.h + 8, 13, ((t / 5) | 0) % 2 ? '#fff3a6' : '#ffd43b');
+      ctx.globalAlpha = 1;
+    }
     drawPanel(ctx, x, y, cd.w, cd.h, { color: '#fffdf6', r: 10 });
     // window: sunburst behind the target
     const wn = cd.win, wx = x + 7, wy = y + 7;

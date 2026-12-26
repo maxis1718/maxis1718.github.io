@@ -1,28 +1,32 @@
-// Hub: the park map — title 「遊樂園」 + seven big tiles (all games). Tap = squish + sfx + go. No voice here.
-// Layout picks the best grid for the screen: featured wide 我是誰 + 2-col rows on phones, 4+3 on wide screens.
+// Hub: the park map — title 「遊樂園」 + one big tile per game in TILES. Tap = squish + sfx + go. No voice here.
+// Layout picks the best grid for the tile count: rows of 2 or 3 on phones, two rows on wide screens.
 // Decor: Pokémon friends on the hills where there is room (tap one -> it hops).
 import { drawBg, drawTile, PAL, drawStar, drawIcon, drawBall, roundRect, shade, tint, mix } from './ui/kit.js';
 import { drawText, measure } from './ui/text.js';
 import { prepare, pixelSprite } from './core/poke.js';
 import { FX } from './ui/fx.js';
+import { drawCareTile } from './games/care/art.js';
 
+// Tiles shown in the park (order = grid order). Append new games here; the grid adapts to the count.
+// Not listed (code kept, playtest): 小小麻將 { key: 'mahjong', color: 'lemon' }, 螞蟻搬家 { key: 'ants', color: 'sand' }.
 const TILES = [
   { key: 'guess', label: '我是誰', color: 'lavender' },
   { key: 'color', label: '塗顏色', color: 'peach' },
   { key: 'balls', label: '彩色球', color: 'sky' },
   { key: 'memory', label: '翻翻卡', color: 'mint' },
-  { key: 'mahjong', label: '小小麻將', color: 'lemon' },
   { key: 'puzzle', label: '拼圖', color: 'rose' },
   { key: 'bubbles', label: '泡泡', color: 'sky2' },
   { key: 'seek', label: '找找看', color: 'cyan' },
-  { key: 'ants', label: '螞蟻搬家', color: 'sand' },
   { key: 'birdie', label: '啾啾爆', color: 'blush' },
+  { key: 'care', label: '好朋友', color: 'lemon' },
 ];
 const TILE_COL = { sky2: '#d3f9d8', cyan: '#d0f4f7', sand: '#f4e4c8', blush: '#ffe0d6' };
 const TITLE = '遊樂園';
 const TITLE_COLS = ['#ff6b6b', '#fcc419', '#4dabf7'];
 const FRIENDS = [393, 702, 235, 133, 39, 54];
-const LAYOUTS = [[2, 2, 2, 2, 2], [5, 5], [4, 3, 3]];
+// candidate grids for n tiles: rows of 2 / rows of 3 (phones), two rows (wide screens)
+const rowsOf = (n, k) => { const a = []; for (let left = n; left > 0; left -= k) a.push(Math.min(k, left)); return a; };
+const layoutsFor = (n, wide) => (wide ? [[Math.ceil(n / 2), Math.floor(n / 2)].filter((x) => x > 0)] : [rowsOf(n, 2), rowsOf(n, 3)]);
 const R = Math.round;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (k) => k * k * (3 - 2 * k);
@@ -50,6 +54,48 @@ function lineArt(s, key) {
   return c;
 }
 
+// Built-in pixel Pikachu head (no network): used whenever the official art can't load, so the 我是誰 / 塗顏色 tiles
+// always show a clear picture. Same shape as a pixelSprite: {img, sil, rim, w, h}.
+const PIKA = [
+  'k..............k',
+  'kk............kk',
+  'kbk..........kbk',
+  'kbbk........kbbk',
+  '.kbk........kbk.',
+  '.kyyk......kyyk.',
+  '.kyyyk....kyyyk.',
+  '..kyyykkkkyyyk..',
+  '.kyyyyyyyyyyyyk.',
+  'kyyyyyyyyyyyyyyk',
+  'kyykkyyyyyykkyyk',
+  'kyykwyyyyyykwyyk',
+  'krryyyyykyyyyrrk',
+  'krrryykyykyyrrrk',
+  'kyyyyyykkyyyyyyk',
+  '.kyyyyyyyyyyyyk.',
+  '..kkyyyyyyyykk..',
+  '....kkkkkkkk....',
+];
+const PIKA_C = { k: '#18162c', b: '#2b2233', y: '#fcd23c', r: '#f0524f', w: '#ffffff' };
+const fbCache = new Map();
+function pikaFallback(N) {
+  const z = Math.max(1, Math.floor((N - 2) / PIKA.length)), key = z;
+  if (fbCache.has(key)) return fbCache.get(key);
+  const w = 16 * z + 2, h = PIKA.length * z + 2;
+  const img = mk(w, h), sil = mk(w, h), rim = mk(w + 2, h + 2);
+  const g = img.getContext('2d'), sg = sil.getContext('2d'), rg = rim.getContext('2d');
+  rg.fillStyle = '#fffac8';
+  PIKA.forEach((row, y) => { for (let x = 0; x < 16; x++) {
+    const ch = row[x]; if (ch === '.') continue;
+    g.fillStyle = PIKA_C[ch]; g.fillRect(1 + x * z, 1 + y * z, z, z);
+    sg.fillStyle = '#121226'; sg.fillRect(1 + x * z, 1 + y * z, z, z);
+    rg.fillRect(1 + x * z, 1 + y * z, z + 2, z + 2); rg.fillRect(x * z + 2, y * z, z, z + 4); rg.fillRect(x * z, y * z + 2, z + 4, z);
+  } });
+  // eye shine on the colour version stays white; silhouette gets no detail (it is a silhouette)
+  const s = { img, sil, rim, w, h, fallback: true };
+  fbCache.set(key, s);
+  return s;
+}
 
 export class Hub {
   constructor(app) {
@@ -67,7 +113,7 @@ export class Hub {
     const AW = W - gap * 2, AH = AB - AT;
     // pick the grid with the biggest tiles
     let best = null;
-    const lay = W > H * 1.2 ? [[5, 5]] : LAYOUTS.filter((L) => L.length !== 2);
+    const lay = layoutsFor(TILES.length, W > H * 1.2);
     for (const L of lay) {
       const C = Math.max(...L.filter((n) => n !== 'w')), Rw = L.filter((n) => n === 'w').length, Rn = L.length - Rw;
       const hRow = (AH - gap * (L.length - 1)) / (Rn + 0.78 * Rw);
@@ -170,7 +216,7 @@ export class Hub {
         const k = TILES[this.leaving].key;
         const back = () => setTimeout(() => { this.leaving = -1; this.went = false; }, 1500);
         if (k === 'guess') { a.openGuessGame(); back(); }
-        else if (k === 'mahjong') { a.openMahjong && a.openMahjong(); back(); }
+        else if (k === 'mahjong') { a.openMahjong && a.openMahjong(); back(); } // not listed now; kept for an easy return
         else if (k === 'birdie') { a.openBirdie && a.openBirdie(); back(); }
         else a.go(k);
       }
@@ -232,13 +278,13 @@ export class Hub {
   drawIcon(ctx, key, r, T, t, col) {
     const cx = R(r.x + r.w / 2), cy = R(r.y + r.h / 2);
     if (key === 'color') {
-      const N = T.N, s = pixelSprite(25, N);
+      const N = T.N, real = pixelSprite(25, N), s = real || pikaFallback(N);
       splat(ctx, r.x + 9, r.y + r.h - 10, 4, '#ff8787'); splat(ctx, r.x + r.w - 10, r.y + 10, 3, '#74c0fc'); splat(ctx, r.x + r.w - 14, r.y + r.h - 8, 2, '#8ce99a');
       if (!s) return;
       const P = 260, ph = t % P;
       const k = ph < 30 ? 0 : ph < 170 ? ease((ph - 30) / 140) : 1;
       const x0 = cx - (s.w >> 1), y0 = cy - (s.h >> 1) + R(Math.sin(t / 22) * 1);
-      const la = lineArt(s, 25 + ':' + N);
+      const la = lineArt(s, (real ? '25:' : 'fb:') + N);
       ctx.drawImage(la, x0, y0);
       const cw = R(s.w * k);
       if (cw > 0) ctx.drawImage(s.img, 0, 0, cw, s.h, x0, y0, cw, s.h);
@@ -283,8 +329,7 @@ export class Hub {
         ellipse(ctx, x, r.y + r.h - 6, R(n * 0.8), 2, mix(col, '#7a3f3a', 0.15));
       };
       const sil = (id, N, x, i) => {
-        const s = pixelSprite(id, N);
-        if (!s) return;
+        const s = pixelSprite(id, N) || pikaFallback(N); // offline / art blocked: built-in Pikachu head
         const P = 220, ph = (t + i * 73) % P;
         const jump = ph > 190 ? Math.sin(((ph - 190) / 30) * Math.PI) * 6 : 0;
         const x0 = R(x - s.w / 2), y0 = R(cy - s.h / 2 + 2 - jump + Math.sin(t / 18 + i) * 1);
@@ -295,8 +340,8 @@ export class Hub {
         const sx1 = R(r.x + r.w * 0.2), sx3 = R(r.x + r.w * 0.8);
         spot(cx, sr); sil(25, T.Ns, sx1, 1); sil(7, T.Ns, sx3, 2); sil(4, T.N, cx, 0);
       } else { spot(cx, sr); sil(4, T.N, cx, 0); }
-      const qs = r.h >= 50 ? 2 : 1;
-      drawText(ctx, '?', R(r.x + r.w - 7 - 4 * qs), R(r.y + 6 - Math.abs(Math.sin(t / 16)) * 3), { scale: qs, align: 'center', color: '#ffd43b', outline: PAL.ink });
+      const qs = r.h >= 90 ? 3 : r.h >= 50 ? 2 : 1;
+      drawText(ctx, '?', R(r.x + r.w - 7 - 4 * qs), R(r.y + 5 - Math.abs(Math.sin(t / 16)) * 3), { scale: qs, align: 'center', color: '#ffd43b', outline: PAL.ink });
       drawText(ctx, '?', R(r.x + 10), R(r.y + r.h * 0.4 + Math.sin(t / 13) * 2), { scale: 1, align: 'center', color: '#ffffff', outline: PAL.ink });
     } else if (key === 'mahjong') {
       const mw = clamp(Math.min(R((r.w - 16) / 2.5), R((r.h - 12) / 1.42)), 12, 58), mh = R(mw * 1.32);
@@ -316,6 +361,8 @@ export class Hub {
       this.drawSeek(ctx, r, T, t, col);
     } else if (key === 'puzzle') {
       this.drawPuzzle(ctx, r, T, t, col);
+    } else if (key === 'care') {
+      drawCareTile(ctx, r, t, col);
     } else if (key === 'bubbles') {
       const cols = ['#f783ac', '#4dabf7', '#fcc419', '#51cf66', '#b197fc', '#ff922b'];
       const n = r.w > 90 ? 6 : 5, base = clamp(R(Math.min(r.w, r.h) / 9), 4, 11);

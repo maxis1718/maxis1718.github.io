@@ -3,6 +3,9 @@
 //  pairs: classic flip-two-find-the-same.
 // Progression (remembered between visits, core/progress.js Ladder; level L = pairs PAIRS[L-1] & recall RECALL[L-1],
 // interleaved; first round of a visit is one level easier). A star flies into the level badge per round.
+// Playtest fixes: Pokémon cards only (mahjong-tile rounds are out of the rotation; code kept). Pairs are capped at 3
+// until she clearly masters 3 (3 quick, clean pair rounds; a struggling round re-locks). Anti-stuck: after 3
+// mismatches in a row or 8 s idle, one matching pair glows + wiggles.
 import { drawBg, drawTile, drawStar, drawIcon, PAL } from '../ui/kit.js';
 import { FX } from '../ui/fx.js';
 import { prepare, pixelSprite, BY_ID } from '../core/poke.js';
@@ -96,17 +99,17 @@ export class MemoryGame {
   makeRound(step) {
     const k3 = step % 3;
     const type = k3 === 2 ? 'recall' : 'pairs';
-    const kind = k3 === 0 ? 'poke' : k3 === 1 ? 'mj' : (((step / 3) | 0) % 2 ? 'mj' : 'poke');
+    const kind = 'poke'; // mahjong tiles removed from the default rotation (playtest)
     const lv = Math.min(PAIRS.length, this.ladder.play) - 1;
     const r = { step, type, kind, lv, phase: 'load', pt: 0, cards: [], choices: [], ready: false, theme: kind === 'mj' ? THEMES[0] : THEMES[this.themeI++ % THEMES.length] };
     if (r.type === 'pairs') {
-      const P = PAIRS[r.lv];
+      const P = this.pairCap(PAIRS[r.lv]);
       let ids;
       if (kind === 'mj') { ids = this.tiles.pick(P, r.lv); this.tiles.commit(ids); }
       else { ids = this.picker.pick(P, P <= 3 ? 1 : 2); this.picker.commit(ids); }
       r.ids = ids;
       r.cards = shuffle(ids.concat(ids)).map(mkCard);
-      r.open = []; r.misT = 0; r.idle = 0; r.found = 0; r.mis = 0; r.time = 0;
+      r.open = []; r.misT = 0; r.idle = 0; r.found = 0; r.mis = 0; r.time = 0; r.misRow = 0;
     } else {
       const [n, nc] = RECALL[r.lv];
       const mj = kind === 'mj';
@@ -124,6 +127,15 @@ export class MemoryGame {
     return r;
   }
 
+  pairCap(P) { return P > 3 && (this.ladder.data.pm | 0) < 3 ? 3 : P; }
+  // anti-stuck: one unmatched pair (not currently face-up) glows + wiggles for ~3 s
+  glowPair(r) {
+    const ids = [...new Set(r.cards.filter((c) => !c.matched && c.face === 0).map((c) => c.id))].filter((id) => r.cards.filter((c) => c.id === id && !c.matched && c.face === 0).length === 2);
+    if (!ids.length) return;
+    const id = ids[(Math.random() * ids.length) | 0];
+    for (const c of r.cards) if (c.id === id && !c.matched) { c.glow = 4; c.wig = 0; this.fx.sparkle(c.x + c.w / 2, c.y + c.h / 2, 3, c.w / 3); }
+    this.app.sfx('twinkle', { note: 0 });
+  }
   layout(r) {
     const a = this.app, W = a.W, H = a.H;
     const land = W > H * 1.05;
@@ -326,19 +338,19 @@ export class MemoryGame {
         if (r.open.length === 2 && r.misT <= 0 && r.open.every((c) => c.f >= 1)) {
           const [p, q] = r.open;
           if (p.id === q.id) {
-            p.matched = q.matched = true; p.jump = q.jump = 0; r.open = []; r.found++;
+            p.matched = q.matched = true; p.jump = q.jump = 0; r.open = []; r.found++; r.misRow = 0;
             a.sfx('match');
             if (r.kind === 'poke') { this.vq.length = 0; this.say('p:' + p.id); }
             for (const c of [p, q]) { this.fx.stars(c.x + c.w / 2, c.y + c.h / 2, 6, 1.8); this.fx.sparkle(c.x + c.w / 2, c.y + c.h / 3, 4, c.w / 3); }
             if (r.found >= r.ids.length) { this.setPhase('allfound'); }
-          } else { r.misT = 54; r.mis++; }
+          } else { r.misT = 54; r.mis++; r.misRow++; }
         }
         if (r.misT > 0) {
           r.misT -= dt;
-          if (r.misT <= 0) { for (const o of r.open) o.face = 0; r.open = []; r.misT = 0; a.sfx('nomatch'); }
+          if (r.misT <= 0) { for (const o of r.open) o.face = 0; r.open = []; r.misT = 0; a.sfx('nomatch'); if (r.misRow >= 3) { r.misRow = 0; r.idle = 0; this.glowPair(r); } }
         }
-        // idle nudge: a face-down card gives a little wiggle
-        if (r.idle > 480) { r.idle = 0; const d = r.cards.filter((c) => !c.matched && c.face === 0); if (d.length) d[(Math.random() * d.length) | 0].wig = 0; }
+        // anti-stuck: 8 s idle -> one matching pair glows
+        if (r.idle > 480 && !r.open.length) { r.idle = 0; this.glowPair(r); }
         break;
       }
       case 'allfound':
@@ -404,6 +416,8 @@ export class MemoryGame {
       ? quality(r.mis <= Math.floor(r.ids.length / 2) && r.time < r.ids.length * 300, r.mis >= r.ids.length * 2 + 2)
       : quality(r.wrongs === 0 && r.time < 300, r.wrongs >= 2);
     this.ladder.data.step = r.step + 1;
+    // pairs mastery (unlocks > 3 pairs): 3 quick clean 3+-pair rounds; a struggling round re-locks
+    if (r.type === 'pairs' && r.ids.length >= 3) this.ladder.data.pm = q === 'fast' ? (this.ladder.data.pm | 0) + 1 : q === 'slow' ? 0 : (this.ladder.data.pm | 0);
     const res = this.ladder.finish(q);
     if (res.gained > 0 || res.warm) {
       const per = this.ladder.per, slot = res.warm ? -1 : res.promoted ? per - 1 : Math.max(0, this.ladder.pts - 1);

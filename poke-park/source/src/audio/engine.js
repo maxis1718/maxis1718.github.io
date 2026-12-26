@@ -924,6 +924,56 @@ const SFX = {
     tone(E, { t, f, fp: [[0.045, f * 2.6]], dur: 0.04, wave: 'sin', vol: 0.22, a: 0.003, d: 0.05, s: 0.25, r: 0.04 });
     return tone(E, { t: t + 0.035, f: f * 3.2, dur: 0.01, wave: 'sin', vol: 0.04, a: 0.002, d: 0.05, s: 0.05, r: 0.05, send: 0.4 });
   },
+
+  // ---- care game (照顧) additions
+  munch(E, t, o, R) {
+    // soft "nom": muffled low thump + tiny crunchy crackle
+    E.pm = 0.9 + 0.25 * R();
+    tone(E, { t, f: 190, fp: [[0.06, 120]], dur: 0.05, wave: 'sin', vol: 0.3, a: 0.004, d: 0.08, s: 0.2, r: 0.06 });
+    noise(E, { t: t + 0.01, dur: 0.04, vol: 0.07, rate: 0.6, ft: 'bandpass', ff: 1800 + 900 * R(), fq: 1.4, a: 0.003, d: 0.04, s: 0.2, r: 0.04 });
+    return noise(E, { t: t + 0.06, dur: 0.02, vol: 0.05, rate: 0.8, ft: 'bandpass', ff: 2600 + 900 * R(), fq: 1.6, a: 0.002, d: 0.03, s: 0.1, r: 0.03 });
+  },
+  splash(E, t, o, R) {
+    // wet mud/water splat: dark noise burst falling in pitch + a couple of droplets
+    noise(E, { t, dur: 0.12, vol: 0.16, rate: 0.5, ft: 'lowpass', ff: 2200, ffp: [[0.25, 260]], a: 0.004, d: 0.18, s: 0.15, r: 0.15 });
+    tone(E, { t, f: 260, fp: [[0.1, 90]], dur: 0.06, wave: 'sin', vol: 0.3, a: 0.003, d: 0.1, s: 0.2, r: 0.08 });
+    let end = t + 0.3;
+    for (let i = 0; i < 3; i++) {
+      const tt = t + 0.1 + i * 0.07 + R() * 0.04, f = 700 + 500 * R();
+      end = tone(E, { t: tt, f, fp: [[0.04, f * 2.2]], dur: 0.025, wave: 'sin', vol: 0.08, a: 0.002, d: 0.04, s: 0.1, r: 0.04 });
+    }
+    return end;
+  },
+  yawn(E, t, o, R) {
+    // sleepy "haaa-uhm": soft flute sliding up then sighing down
+    E.pm = 1;
+    const f = nf('A4') * (0.95 + 0.1 * R());
+    tone(E, { t, f: f * 0.8, fp: [[0.35, f * 1.25], [1.0, f * 0.62]], dur: 0.95, wave: 'flu', vol: 0.15, a: 0.12, d: 0.4, s: 0.7, r: 0.3, vib: [4, 14, 0.4], send: 0.3 });
+    return noise(E, { t: t + 0.1, dur: 0.8, vol: 0.03, rate: 0.6, ft: 'bandpass', ff: 900, fq: 0.8, ffp: [[0.8, 500]], a: 0.2, d: 0.3, s: 0.6, r: 0.3 });
+  },
+  giggle(E, t, o, R) {
+    // little "hee-hee-hee": three bouncing ocarina chirps
+    const base = nf('E5') * (0.92 + 0.22 * R()) * (o.high ? 1.25 : 1);
+    let end = t;
+    for (let i = 0; i < 3; i++) {
+      const f = base * (1 + 0.06 * i) * (i === 2 ? 1.12 : 1), tt = t + i * 0.1;
+      end = tone(E, { t: tt, f: f * 0.9, fp: [[0.03, f * 1.15], [0.08, f]], dur: 0.06, wave: 'flu', vol: 0.15, a: 0.006, d: 0.06, s: 0.4, r: 0.05, vib: [16, 40, 0.0] });
+    }
+    return end;
+  },
+  chime(E, t, o, R) {
+    // single music-box note (o.note = scale step for lullabies), or a soft rising sparkle when no note is given
+    E.pm = 1;
+    const sc = ['C5', 'D5', 'E5', 'G5', 'A5', 'C6', 'D6', 'E6', 'G6', 'A6', 'C7'];
+    if (o.note != null) {
+      const n = sc[Math.max(0, Math.min(sc.length - 1, o.note | 0))];
+      inst(E, 'tpno', { t, f: nf(n) / 2, dur: 0.3, vol: 0.05 });
+      return inst(E, 'mbox', { t, f: nf(n), dur: 0.5, vol: 0.13, send: 0.6 });
+    }
+    let end = t;
+    ['C6', 'E6', 'G6', 'C7'].forEach((n, i) => { end = inst(E, 'mbox', { t: t + i * 0.07, f: nf(n) / 2, dur: 0.2, vol: 0.12, send: 0.55 }); });
+    return end;
+  },
 };
 
 function dipBgm(E, t, len) {

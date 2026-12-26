@@ -12,6 +12,7 @@ import { PuzzleGame } from './games/puzzle.js';
 import { BubbleGame } from './games/bubbles.js';
 import { SeekGame } from './games/seek.js';
 import { AntGame } from './games/ants.js';
+import { CareGame } from './games/care.js';
 
 const store = {
   get(k) { try { return localStorage.getItem('pokepark.' + k); } catch (e) { return null; } },
@@ -27,7 +28,7 @@ voiceAPI.setEnabled(!audio.muted);
 voiceAPI.setDuck((on) => { try { audio.duck(on); } catch (e) {} });
 initClips(audio);
 
-const SCENES = { hub: Hub, color: ColorGame, balls: BallGame, memory: MemoryGame, puzzle: PuzzleGame, bubbles: BubbleGame, seek: SeekGame, ants: AntGame };
+const SCENES = { hub: Hub, color: ColorGame, balls: BallGame, memory: MemoryGame, puzzle: PuzzleGame, bubbles: BubbleGame, seek: SeekGame, ants: AntGame, care: CareGame };
 
 const app = {
   W: 0, H: 0, S: 1, t: 0,

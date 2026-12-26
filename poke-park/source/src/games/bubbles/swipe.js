@@ -2,7 +2,8 @@
 // Press an orb and drag it: it follows the finger and swaps with every orb it passes. On release every line of 3+
 // clears (connected same-colour lines = one combo), orbs fall, new ones drop in, cascades add combos.
 // Goal per level: clear N orbs of the featured Pokémon's colour (silhouette in a bubble fills up with colour).
-// No timer, no fail. Hint after 8 s idle: a faint suggested drag path. First finger only.
+// No timer, no fail. Hint after 6 s idle: a faint suggested drag path. First finger only.
+// A plain tap (no drag) on an orb pops its same-colour group if it has ≥ 2 same-colour neighbours, else it wobbles.
 import { drawBg, drawPanel, PAL } from '../../ui/kit.js';
 import { drawText, measure } from '../../ui/text.js';
 import { FX } from '../../ui/fx.js';
@@ -12,7 +13,7 @@ import { R, PER, pickLevel, Celebration, TSEED, BSEED } from './common.js';
 import { Ladder, LevelBadge, quality } from '../../core/progress.js';
 
 const STAGES = [{ n: 4, goal: 9 }, { n: 4, goal: 12 }, { n: 5, goal: 15 }, { n: 6, goal: 18 }];
-const HINT_AFTER = 480;
+const HINT_AFTER = 360;
 
 export class SwipeMode {
   constructor(app) {
@@ -230,12 +231,29 @@ export class SwipeMode {
     const o = this.g[d.r][d.c];
     o.sqv -= 0.05;
     if (d.swaps > 0) { this.combo = 0; this.moves++; this.startResolve(); }
-    else this.app.sfx('drop');
+    else this.tapOrb(d.r, d.c);
+  }
+  // single tap: pop the connected same-colour group (≥ 3 orbs = the orb + 2 neighbours), else a friendly wobble
+  tapOrb(r, c) {
+    const { C, Rw } = this.L, k = this.g[r][c].k, seen = new Set([r * 99 + c]), q = [[r, c]], grp = [];
+    while (q.length) {
+      const [a, b] = q.shift(); grp.push([a, b]);
+      for (const [da, db] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const a2 = a + da, b2 = b + db;
+        if (a2 < 0 || b2 < 0 || a2 >= Rw || b2 >= C || seen.has(a2 * 99 + b2) || this.g[a2][b2].k !== k) continue;
+        seen.add(a2 * 99 + b2); q.push([a2, b2]);
+      }
+    }
+    if (grp.length >= 3) { this.combo = 0; this.moves++; this.startResolve([grp]); return; }
+    const o = this.g[r][c];
+    o.sqv += 0.09; this.app.sfx('drop');
+    for (const [a, b] of grp) if (a !== r || b !== c) this.g[a][b].sqv += 0.05;
+    this.fx.sparkle(o.x, o.y, 2, this.L.rad * 0.6);
   }
 
   // ------------------------------------------------------------------ resolve / cascade
-  startResolve() {
-    const groups = this.findGroups();
+  startResolve(forced) {
+    const groups = forced || this.findGroups();
     if (!groups.length) { this.endTurn(); return; }
     this.phase = 'pop';
     this.wave = { t: 0, items: [], end: 0 };

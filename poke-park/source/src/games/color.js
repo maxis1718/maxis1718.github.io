@@ -306,7 +306,7 @@ export class ColorGame {
     this.anims = this.anims.filter((an) => an.ri !== ri);
     const dur = Math.max(8, Math.min(13, 6 + maxD / 6));
     this.anims.push({ ri, ox: gx, oy: gy, r: 0, t: 0, dur, maxD: maxD + 2, from, to });
-    this.fills[ri] = to;
+    this.fills[ri] = to; this.covDirty = true;
     if (this.t - this.lastPaintSfx > 4) { this.app.sfx('paint'); this.lastPaintSfx = this.t; }
     const cols = to.rainbow ? RAINBOW_P.map((q) => q.hex) : [to.hex, hex(to.light), PAL.white];
     this.fx.burst(x, y, 8, cols, 1.3);
@@ -314,7 +314,18 @@ export class ColorGame {
     return true;
   }
   nextRect() { return this.state === 'done' ? this.L.next : this.L.nextSmall; }
-  nextVisible() { return this.state === 'done' || (this.state === 'play' && this.brushed && this.slide <= 0); }
+  // the green "→" shows only when the picture is finished: every region filled, or (free brush) every region mostly brushed
+  nextVisible() { return this.state === 'done' || (this.state === 'play' && this.brushed && this.covered && this.slide <= 0); }
+  coverage() {
+    const p = this.page; if (!p) return false;
+    for (let i = 0; i < p.regions.length; i++) {
+      const r = p.regions[i];
+      if (r.fixed || this.fills[i]) continue;
+      let n = 0; for (const c of r.cells) if (this.bc[c] && this.bc[c] !== ERASE) n++;
+      if (n < r.cells.length * 0.6) return false;
+    }
+    return true;
+  }
   setTool(t, quiet) {
     if (t !== 'eraser') this.lastPaintTool = t;
     this.tool = t; this.toolHop[t] = 1; this.app.store.set('color.tool', t);
@@ -342,12 +353,13 @@ export class ColorGame {
         changed = true;
       }
     }
-    if (changed) { this.dirty = true; if (paint !== ERASE) this.brushed = true; }
+    if (changed) { this.dirty = true; this.covDirty = true; if (paint !== ERASE) this.brushed = true; }
     return changed;
   }
   update(dt, events) {
     const a = this.app;
     this.t += dt; this.idle += dt;
+    if (this.covDirty || this.covPage !== this.page) { this.covDirty = false; this.covPage = this.page; this.covered = this.brushed && this.coverage(); }
     if (!this.L) this.layout();
     if (this.opts.level == null) events = this.badge.input(events);
     this.badge.update(dt);

@@ -3,6 +3,9 @@
 // life (hops off the picture), confetti, big next arrow (auto-next after ~7 s idle). Sound effects only, no voice.
 // Ramp (推薦 mode, remembered via core/progress.js; first picture of a visit one size smaller): 2 halves -> 3 strips ->
 // 2x2 -> 3x2 -> 3x3 (tabs from 4 pieces on) -> 4x3 on tablets.
+// Child path: no size menu — every visit starts straight at the saved/recommended level. The size picker is a parent
+// thing: a small faded grid button beside the badge that must be HELD 3 s (dot ring fills). A size above the
+// recommended one is played for this visit only, never remembered.
 import { drawBg, drawPanel, drawIcon, drawStar, drawBall, PAL, shade, tint } from '../ui/kit.js';
 import { FX } from '../ui/fx.js';
 import { prepare, pixelSprite, BY_ID } from '../core/poke.js';
@@ -41,12 +44,15 @@ export class PuzzleGame {
     this.sceneK = 0; this.lastLv = 0; this.bump = 0; this.meterPop = 0;
     this.lastSprite = new Map();
     this.menu = new SizeMenu(); this.menuOpen = false; this.streak = 0; this.btnPress = null;
-    const m = app.store.get('puzzle.mode');
-    this.mode = m && m !== 'auto' && SIZES.includes(+m) ? +m : 'auto';
     this.ladder = new Ladder(app, 'puzzle', { max: isPhone() ? LEVELS.length - 1 : LEVELS.length, per: 3 });
+    const m = app.store.get('puzzle.mode');
+    this.mode = m && m !== 'auto' && SIZES.includes(+m) && +m <= this.recN() ? +m : 'auto';
+    if (m && m !== String(this.mode)) app.store.set('puzzle.mode', String(this.mode));
+    this.btnHold = 0;
     this.badge = new LevelBadge(app, this.ladder);
   }
-  enter() { this.app.bgm('paint'); this.openMenu(); }
+  enter() { this.app.bgm('paint'); this.lastLv = this.lv; this.r = this.makeRound(); }
+  recN() { return LEVELS[Math.min(this.ladder.max, this.ladder.level) - 1].n; }
   exit() { this.drag = null; }
 
   // ------------------------------------------------------------------ size picker
@@ -66,12 +72,13 @@ export class PuzzleGame {
     const q = this.menu.rects.find((x) => x.key === key);
     if (q) this.fx.stars(q.x + q.w / 2, q.y + q.h / 2, 10, 2.4);
     if (key !== this.mode) this.streak = 0;
-    this.mode = key; a.store.set('puzzle.mode', String(key));
+    this.mode = key;
+    a.store.set('puzzle.mode', key === 'auto' || key <= this.recN() ? String(key) : 'auto'); // never remember a size above recommended
     this.menuOpen = false; this.drag = null;
     this.lastLv = this.lv;
     this.r = this.makeRound();
   }
-  btnRect() { const a = this.app; return { x: this.mode === 'auto' ? this.badge.rect().x + this.badge.rect().w + 8 : R(a.W / 2 + 19 * 2 + 16), y: 4, s: 26 }; }
+  btnRect() { const a = this.app; return { x: this.mode === 'auto' ? this.badge.rect().x + this.badge.rect().w + 10 : R(a.W / 2 + 19 * 2 + 18), y: 7, s: 20 }; }
 
   get lv() { return Math.min(this.ladder.max, this.ladder.play) - 1; }
 
@@ -274,12 +281,10 @@ export class PuzzleGame {
     if (!r) return;
     // small picker button (top, beside the stars)
     const bt = this.btnRect();
-    if (e.t === 'down' && e.x >= bt.x - 6 && e.x <= bt.x + bt.s + 6 && e.y >= 0 && e.y <= bt.y + bt.s + 6) { this.btnPress = e.id; a.sfx('tap'); return; }
-    if (this.btnPress != null && e.id === this.btnPress && (e.t === 'up' || e.t === 'cancel')) {
-      this.btnPress = null;
-      if (e.t === 'up' && e.x >= bt.x - 10 && e.x <= bt.x + bt.s + 10 && e.y <= bt.y + bt.s + 12) this.openMenu();
-      return;
-    }
+    // parent-only: hold 3 s to open the size picker (a quick tap does nothing but a tiny wiggle)
+    if (e.t === 'down' && e.x >= bt.x - 4 && e.x <= bt.x + bt.s + 4 && e.y >= 0 && e.y <= bt.y + bt.s + 4) { this.btnPress = e.id; this.btnHold = 0; return; }
+    if (this.btnPress != null && e.id === this.btnPress && (e.t === 'up' || e.t === 'cancel')) { this.btnPress = null; this.btnHold = 0; return; }
+    if (this.btnPress != null && e.id === this.btnPress && e.t === 'move' && !(e.x >= bt.x - 16 && e.x <= bt.x + bt.s + 16 && e.y <= bt.y + bt.s + 16)) { this.btnPress = null; this.btnHold = 0; return; }
     if (this.btnPress != null && e.id === this.btnPress) return;
     if (e.t === 'key') { if (r.phase === 'win' && r.pt >= ARROW_AT && (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight')) this.next(); return; }
     if (e.t === 'down') {
@@ -376,6 +381,7 @@ export class PuzzleGame {
     if (this.mode === 'auto') events = this.badge.input(events);
     this.badge.update(dt);
     for (const e of events) { this.input(e); if (this.menuOpen) break; }
+    if (this.btnPress != null && !this.menuOpen) { this.btnHold += dt; if (this.btnHold >= 180) { this.btnPress = null; this.btnHold = 0; this.openMenu(); } }
     if (this.menuOpen || this.r !== r) { this.fx.update(dt); return; }
     const a = this.app;
     this.bump = Math.max(0, this.bump - dt / 6);
@@ -473,7 +479,11 @@ export class PuzzleGame {
       this.menu.draw(ctx); this.fx.draw(ctx); return;
     }
     const bt = this.btnRect();
-    drawMenuButton(ctx, bt.x, bt.y, bt.s, this.btnPress != null, 4);
+    ctx.globalAlpha = 0.45; drawMenuButton(ctx, bt.x, bt.y, bt.s, false, 4); ctx.globalAlpha = 1;
+    if (this.btnPress != null && this.btnHold > 20) {
+      const k = Math.min(1, (this.btnHold - 20) / 160), n = 32, cx = bt.x + bt.s / 2, cy = bt.y + bt.s / 2, rr = bt.s / 2 + 4;
+      for (let i = 0; i < n; i++) { const an = -Math.PI / 2 + (i / n) * Math.PI * 2; ctx.fillStyle = i / n < k ? PAL.inkSoft : 'rgba(122,78,62,0.18)'; ctx.fillRect(R(cx + Math.cos(an) * rr), R(cy + Math.sin(an) * rr), 2, 2); }
+    }
     if (this.mode === 'auto') this.badge.draw(ctx); else this.drawMeter(ctx, r);
     const b = r.board, P = b.P;
     const bump = R(this.bump * 1.4);
