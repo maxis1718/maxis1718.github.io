@@ -5,13 +5,14 @@
 // card shows whom to find (colour; silhouette on the top level). Right one -> pops out with sparkles and flies into a
 // slot on the card. Wrong one -> peeks up, wiggles, soft sound, no penalty. Idle 10 s (or a few misses) -> the target's
 // hiding spot rustles. 3 finds = round -> the friends dance, confetti, next scene. Sound effects only.
-// Ramp (each level 5 rounds, restart easiest every visit): half visible -> a third + 1 inside -> a quarter + 2 inside
+// Ramp (core/progress.js Ladder: remembered between visits, warm-up round one level easier; 5 pts per level): half visible -> a third + 1 inside -> a quarter + 2 inside
 // (a target may be inside) -> only ears/tail + look-alikes + silhouette card.
 import { drawPanel, drawStar, roundRect, PAL } from '../ui/kit.js';
 import { FX } from '../ui/fx.js';
 import { prepare, pixelSprite } from '../core/poke.js';
 import { Picker } from './seek/pick.js';
 import { backdrop, prop, THEMES, SPOTS, SPOT, DECOR, rnd } from './seek/scenery.js';
+import { Ladder, LevelBadge, quality } from '../core/progress.js';
 
 const R = Math.round;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -32,10 +33,12 @@ export class SeekGame {
     this.app = app; this.fx = new FX(); this.picker = new Picker();
     this.t = 0; this.wins = 0; this.themeI = (Math.random() * THEMES.length) | 0; this.seed = (Math.random() * 1e4) | 0;
     this.r = null; this.L = null; this.last = new Map();
+    this.ladder = new Ladder(app, 'seek', { max: STAGES.length, per: 5 });
+    this.badge = new LevelBadge(app, this.ladder);
   }
   enter() { this.app.bgm('park'); this.newRound(); }
   exit() { this.fx.clear(); this.r = null; }
-  get stage() { return STAGES[Math.min(STAGES.length - 1, Math.floor(this.wins / PER))]; }
+  get stage() { return STAGES[Math.min(STAGES.length, this.ladder.play) - 1]; }
 
   // ------------------------------------------------------------------ round setup
   newRound(tries = 0) {
@@ -43,11 +46,11 @@ export class SeekGame {
     const { cast, targets } = this.picker.scene(st.mons, st.alike);
     const theme = THEMES[this.themeI++ % THEMES.length];
     const seed = ++this.seed;
-    const nDecor = 2 + Math.min(2, Math.floor(this.wins / PER));
+    const nDecor = 2 + Math.min(2, this.ladder.play - 1);
     this.r = {
       st, theme, seed, targets, ti: -1, found: [], cardId: null, cardFlip: 1, cardWob: 0, cardPop: 0, reveal: 0,
       spots: [], decor: [], bugs: [], slots: shuffle([...Array(40).keys()]), phase: 'load', pt: 0, idle: 0, wrong: 0, hintT: 0,
-      cel: null, tries, nDecor, levelUp: this.wins > 0 && this.wins % PER === 0 && this.wins / PER < STAGES.length,
+      cel: null, tries, nDecor, wrongs: 0, hints: 0, time: 0,
     };
     this.makeSpots(cast);
     this.layout();
@@ -99,7 +102,7 @@ export class SeekGame {
       if (r.targets.length < 2 && r.tries < 3) { setTimeout(() => { if (this.r === r) this.newRound(r.tries + 1); }, 600); return; }
       r.phase = 'intro'; r.pt = 0;
       r.spots.forEach((s, i) => { s.delay = 4 + i * 4; });
-      this.app.sfx(r.levelUp ? 'levelup' : 'whoosh');
+      this.app.sfx('whoosh');
     });
   }
   sizes() { const L = this.L; return [L.N, L.cardN, L.slotN, L.celN]; }
@@ -117,7 +120,7 @@ export class SeekGame {
     const win = cw - 14, winH = R(win * (land ? 0.92 : 0.72));
     const rs = clamp(R(cw / 11), 8, 12);
     const ch = 7 + winH + 5 + rs * 2 + 9;
-    if (land) cy = clamp(R((H - ch) / 2 - 10), a.safeTop + 6, H - ch - 6); else cy = 6;
+    if (land) cy = clamp(R((H - ch) / 2 - 10), a.safeTop + 6, H - ch - 6); else cy = a.safeTop + 2; // top centre belongs to the level badge
     L.card = { x: cx, y: cy, w: cw, h: ch, win: { x: cx + 7, y: cy + 7, w: win, h: winH }, rs };
     L.cardN = (Math.min(win, winH) - 6) & ~1;
     L.slotN = (rs * 2 + 4) & ~1;
@@ -277,7 +280,7 @@ export class SeekGame {
       s.wob = 1; this.app.sfx('flip'); this.app.sfx('bubble', { seed: 5 + (s.i % 7) * 3 });
       if (Math.random() < 0.5) this.fx.hearts(s.x, s.feet - s.h, 2); else this.fx.sparkle(s.x, s.feet - s.h, 3, s.w * 0.3);
     }
-    r.wrong++;
+    r.wrong++; r.wrongs++;
     if (r.wrong >= 3) r.idle = HINT_AFTER - 20; // a few misses -> help comes quickly
   }
 
@@ -320,6 +323,8 @@ export class SeekGame {
   celebrate() {
     const r = this.r;
     r.phase = 'cel';
+    // found fast with few misses -> 2 stars; many misses or help needed often -> no star
+    this.badge.result(this.ladder.finish(quality(r.wrongs <= 1 && r.hints === 0 && r.time < 1500, r.wrongs >= 7 || r.hints >= 3)), 110);
     r.cel = { t: 0, dancers: r.found.map((id, i) => ({ id, i, x: 0, y: 0, sx: this.L.slots[i].x, sy: this.L.slots[i].y, hop: 0 })) };
     this.celLayout();
     const sz = this.sizes();
@@ -341,8 +346,11 @@ export class SeekGame {
     this.t += dt;
     const r = this.r, L = this.L;
     if (!r || !L) return;
+    events = this.badge.input(events);
+    this.badge.update(dt);
     for (const e of events) if (e.t === 'down') this.tap(e.x, e.y);
     r.pt += dt;
+    if (r.phase === 'play' || r.phase === 'fly') r.time += dt;
     r.cardWob = Math.max(0, r.cardWob - dt / 30);
     r.cardPop = Math.max(0, r.cardPop - dt / 18);
     if (r.cardFlip < 1) r.cardFlip = Math.min(1, r.cardFlip + dt / 18);
@@ -384,6 +392,7 @@ export class SeekGame {
           r.hintT = HINT_EVERY;
           const ts = this.targetSpot();
           if (ts) {
+            r.hints++;
             this.rustle(ts, 1); ts.mon.hint = 1; r.cardWob = 0.6;
             this.fx.sparkle(ts.x, ts.feet - ts.h - 4, 3, ts.w * 0.35);
             this.app.sfx('brush'); this.app.sfx('twinkle', { note: 0 });
@@ -439,6 +448,7 @@ export class SeekGame {
     for (const s of r.spots) if (s.mon && s.mon.fly) this.drawFly(ctx, s.mon);
     if (r.cel) this.drawCel(ctx);
     this.fx.draw(ctx);
+    this.badge.draw(ctx);
   }
 
   drawDecor(ctx, d) {
@@ -618,14 +628,15 @@ export class SeekGame {
       const sway = k >= 1 ? Math.sin(c.t * 0.08 + i) * N * 0.03 : 0;
       ctx.drawImage(s.img, R(x - w / 2 + sway), R(feet - h - hp * N * 0.22 - (k < 1 ? -h / 2 * (1 - k) : 0)), w, h);
     });
-    // progress stars for this level (5 per level)
-    const st = Math.min(STAGES.length - 1, Math.floor(this.wins / PER));
-    const done = st === STAGES.length - 1 && this.wins >= PER * STAGES.length ? PER : (this.wins % PER) + 1;
+    // progress stars toward the next level (remembered; a quick round earns two)
+    const res = this.ladder.last;
+    if (!res || res.warm) return;
+    const per = this.ladder.per, done = res.promoted ? per : this.ladder.pts, fresh = done - (res.gained || 0);
     const P = L.P, y = R(P.y + P.h * 0.5 + N * 0.5 + 22);
-    for (let i = 0; i < PER; i++) {
+    for (let i = 0; i < per; i++) {
       const on = i < done;
-      const pk = on && i === done - 1 ? backOut(Math.min(1, Math.max(0, (c.t - 50) / 20))) : 1;
-      const sx = R(P.x + P.w / 2 + (i - 2) * 19);
+      const pk = on && i >= fresh ? backOut(Math.min(1, Math.max(0, (c.t - 50) / 20))) : 1;
+      const sx = R(P.x + P.w / 2 + (i - (per - 1) / 2) * 19);
       if (on && pk > 0.05) drawStar(ctx, sx, R(y - (pk > 1 ? (pk - 1) * 30 : 0)), 1, PAL.yellow);
       else if (!on) drawStar(ctx, sx, y, 1, '#eadbc6');
     }

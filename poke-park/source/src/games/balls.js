@@ -5,6 +5,7 @@ import { FX } from '../ui/fx.js';
 import { prepare, pixelSprite } from '../core/poke.js';
 import { step as physicsStep, G } from './balls/physics.js';
 import { BALLCOLS, ballBody, drawFace, buildBasket, buildRoom } from './balls/art.js';
+import { Ladder, LevelBadge, quality } from '../core/progress.js';
 
 const R = Math.round;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -22,8 +23,10 @@ export class BallGame {
     this.finger = { on: false, x: 0, y: 0, vx: 0, vy: 0, r: 11 };
     this.phase = 'rain'; this.phaseT = 0; this.queue = [];
     this.lastSay = -999; this.sndT = 0; this.nextId = 1; this.prevCols = '';
-    const saved = parseInt(app.store.get('balls.level') || '1', 10);
-    this.level = clamp(Number.isFinite(saved) ? saved - 1 : 1, 1, 6);
+    // remembered level (old saves: 'balls.level'); first round of a visit is one level easier
+    this.ladder = new Ladder(app, 'balls', { max: LEVELS.length, per: 3, legacy: () => parseInt(app.store.get('balls.level') || '1', 10) - 1 });
+    this.badge = new LevelBadge(app, this.ladder);
+    this.level = this.ladder.play;
     this.saidPut = false;
     this.L = null;
   }
@@ -125,7 +128,7 @@ export class BallGame {
     const list = shuffle(cols.flatMap((c) => Array(per).fill(c)));
     this.queue = list.map((col, i) => ({ col, at: 16 + i * 8 }));
     this.phase = 'rain'; this.phaseT = 0;
-    this.app.store.set('balls.level', this.level);
+    this.rejects = 0; this.playT = 0;
   }
   spawn(col) {
     const L = this.L, r = L.r;
@@ -230,7 +233,10 @@ export class BallGame {
     dt = Math.min(3, dt);
     if (!this.L) this.layout();
     this.t += dt; this.phaseT += dt; this.sndT += dt;
+    if (this.phase === 'play' || this.phase === 'rain') this.playT += dt;
     const a = this.app, L = this.L;
+    events = this.badge.input(events);
+    this.badge.update(dt);
     // --- input (newest finger only)
     for (const e of events) {
       if (e.t === 'down') this.onDown(e);
@@ -310,7 +316,7 @@ export class BallGame {
           const firstOfColour = k.count === 1;
           if (this.t - this.lastSay > 140 && (firstOfColour || Math.random() < 0.3) && this.sortedCount() < this.balls.length) { this.lastSay = this.t; this.app.say('c_' + k.col); }
         } else {
-          b.state = 'reject'; b.slot = k.count; b.rejT = 0;
+          b.state = 'reject'; b.slot = k.count; b.rejT = 0; this.rejects++;
           this.app.sfx('nomatch');
           k.anim = 'shake'; k.animT = 0;
         }
@@ -396,6 +402,9 @@ export class BallGame {
     }
     if ((this.phase === 'play' || this.phase === 'rain') && !this.queue.length && total > 0 && this.sortedCount() === total && this.balls.every((b) => b.settled)) {
       this.phase = 'cheer'; this.phaseT = 0;
+      // quick & clean -> 2 stars; lots of wrong baskets or very slow -> no star (never a penalty she can see)
+      const q = quality(this.rejects <= 1 && this.playT < total * 110, this.rejects >= Math.max(4, total * 0.5) || this.playT > total * 420);
+      this.badge.result(this.ladder.finish(q), 120);
       this.app.sfx('done');
       this.app.say(['all_done', 'great', 'yay', 'wow'][(this.level - 1) % 4]);
       this.lastSay = this.t;
@@ -417,9 +426,9 @@ export class BallGame {
         if (j % 2 === 0) this.app.sfx('bubble');
       }
       if (this.phaseT > this.popOrder.length * 5 + 40) {
-        this.level++;
+        this.level = this.ladder.play;
         this.startLevel(false);
-        this.app.sfx('levelup');
+        this.app.sfx('whoosh');
       }
     }
   }
@@ -459,6 +468,7 @@ export class BallGame {
     if (held) this.drawBall(ctx, held);
     this.fx.draw(ctx);
     this.drawProgress(ctx);
+    this.badge.draw(ctx);
   }
   pokeOffset(k) {
     const t = k.animT;
@@ -492,7 +502,7 @@ export class BallGame {
     const a = this.app, n = this.balls.length + this.queue.length;
     if (!n) return;
     const gap = 9, w = n * gap;
-    let x = R(a.W / 2 - w / 2 + gap / 2), y = 16;
+    let x = R(a.W / 2 - w / 2 + gap / 2), y = 39;
     const all = this.balls.slice().sort((p, q) => (q.state === 'sorted') - (p.state === 'sorted'));
     for (let i = 0; i < n; i++) {
       const b = all[i];

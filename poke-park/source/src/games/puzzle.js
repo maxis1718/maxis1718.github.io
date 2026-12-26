@@ -1,12 +1,14 @@
 // 拼圖 — toddler jigsaw. A framed board shows a faint ghost of the picture; pieces wait around it. Drag a piece near
 // its spot -> magnetic pull + snap (click, sparkle). Wrong spot -> it floats back home. Done -> the Pokémon comes to
 // life (hops off the picture), confetti, big next arrow (auto-next after ~7 s idle). Sound effects only, no voice.
-// Ramp (each size 5 times, always restart easy): 2 halves -> 3 strips -> 2x2 -> 3x2 -> 3x3 (tabs from 4 pieces on).
+// Ramp (推薦 mode, remembered via core/progress.js; first picture of a visit one size smaller): 2 halves -> 3 strips ->
+// 2x2 -> 3x2 -> 3x3 (tabs from 4 pieces on) -> 4x3 on tablets.
 import { drawBg, drawPanel, drawIcon, drawStar, drawBall, PAL, shade, tint } from '../ui/kit.js';
 import { FX } from '../ui/fx.js';
 import { prepare, pixelSprite, BY_ID } from '../core/poke.js';
 import { PicturePicker } from './puzzle/pick.js';
 import { SizeMenu, drawMenuButton, GRID } from './puzzle/menu.js';
+import { Ladder, LevelBadge, quality } from '../core/progress.js';
 import { sceneFor, buildPicture, cutBoard, buildPieces, buildGhost, drawSprite, spriteN } from './puzzle/art.js';
 
 const R = Math.round;
@@ -17,6 +19,7 @@ const LEVELS = [
   { n: 4, cols: 2, rows: 2, tabs: true },
   { n: 6, cols: 3, rows: 2, tabs: true },
   { n: 9, cols: 3, rows: 3, tabs: true },
+  { n: 12, cols: 4, rows: 3, tabs: true }, // tablets only
 ];
 const PER_LEVEL = 5;
 // fixed sizes in the picker (parents' choice); 12 = 4x3, 16 = 4x4 (phones stop at 12 so pieces stay big)
@@ -40,6 +43,8 @@ export class PuzzleGame {
     this.menu = new SizeMenu(); this.menuOpen = false; this.streak = 0; this.btnPress = null;
     const m = app.store.get('puzzle.mode');
     this.mode = m && m !== 'auto' && SIZES.includes(+m) ? +m : 'auto';
+    this.ladder = new Ladder(app, 'puzzle', { max: isPhone() ? LEVELS.length - 1 : LEVELS.length, per: 3 });
+    this.badge = new LevelBadge(app, this.ladder);
   }
   enter() { this.app.bgm('paint'); this.openMenu(); }
   exit() { this.drag = null; }
@@ -50,7 +55,7 @@ export class PuzzleGame {
     if (this.r && this.drag) this.release(this.r, true);
     const keys = this.menuKeys();
     if (this.mode !== 'auto' && !keys.includes(this.mode)) this.mode = keys[keys.length - 1];
-    this.menu.setup(keys, LEVELS[this.lv].n, this.mode);
+    this.menu.setup(keys, LEVELS[Math.min(this.ladder.max, this.ladder.level) - 1].n, this.mode);
     this.menu.layout(this.app.W, this.app.H, this.app.safeTop);
     this.menuOpen = true;
     this.app.sfx('whoosh');
@@ -66,9 +71,9 @@ export class PuzzleGame {
     this.lastLv = this.lv;
     this.r = this.makeRound();
   }
-  btnRect() { const a = this.app; return { x: R(a.W / 2 + 19 * 2 + 16), y: 4, s: 26 }; }
+  btnRect() { const a = this.app; return { x: this.mode === 'auto' ? this.badge.rect().x + this.badge.rect().w + 8 : R(a.W / 2 + 19 * 2 + 16), y: 4, s: 26 }; }
 
-  get lv() { return Math.min(LEVELS.length - 1, Math.floor(this.count / PER_LEVEL)); }
+  get lv() { return Math.min(this.ladder.max, this.ladder.play) - 1; }
 
   // ------------------------------------------------------------------ rounds
   makeRound() {
@@ -79,7 +84,7 @@ export class PuzzleGame {
     const r = {
       id, lv, cfg, scene: sceneFor(p.color, this.sceneK++), seed: ++this.seed,
       phase: 'load', pt: 0, pieces: [], pic: null, B: 0, idle: 0, hint: null, arrow: 0, arrowPress: 0,
-      levelUp: auto && lv > this.lastLv, hop: -1, hops: 0, won: false, waitT: 0,
+      nopes: 0, hints: 0, time: 0, hop: -1, hops: 0, won: false, waitT: 0,
     };
     if (auto) this.lastLv = lv;
     this.layout(r);
@@ -225,7 +230,12 @@ export class PuzzleGame {
   }
   win(r) {
     r.phase = 'win'; r.pt = 0; r.won = true; r.waitT = 0; r.hop = -1;
-    if (this.mode === 'auto') this.count++;
+    if (this.mode === 'auto') {
+      this.count++;
+      // few wrong drops, no hint, quick -> 2 stars; many wrong drops / hints -> no star
+      const n = r.cfg.n;
+      this.badge.result(this.ladder.finish(quality(r.nopes <= 1 && r.hints === 0 && r.time < n * 240, r.nopes >= n + 1 || r.hints >= 2)), 110);
+    }
     this.streak++; this.meterPop = 1;
     this.drag = null;
   }
@@ -336,6 +346,7 @@ export class PuzzleGame {
     const onBoard = p.cx > b.x && p.cx < b.x + b.B && p.cy > b.y && p.cy < b.y + b.B;
     p.anim = { type: 'home', t: 0, delay: 0, dur: onBoard ? 26 : 18, fx: p.cx, fy: p.cy, fs: p.s, arc: onBoard ? 10 : 4, wig: onBoard };
     if (!interrupted) a.sfx(onBoard ? 'nope' : 'drop');
+    if (onBoard && !interrupted) r.nopes++;
   }
 
   onSnap(r, p) {
@@ -361,6 +372,9 @@ export class PuzzleGame {
     }
     const r = this.r;
     r.pt += dt;
+    if (r.phase === 'play') r.time += dt;
+    if (this.mode === 'auto') events = this.badge.input(events);
+    this.badge.update(dt);
     for (const e of events) { this.input(e); if (this.menuOpen) break; }
     if (this.menuOpen || this.r !== r) { this.fx.update(dt); return; }
     const a = this.app;
@@ -411,7 +425,7 @@ export class PuzzleGame {
       if (!d) r.idle += dt;
       if (r.idle > HINT_IDLE && !r.hint) {
         const left = r.pieces.filter((p) => !p.placed && !p.anim);
-        if (left.length) { const p = left[(Math.random() * left.length) | 0]; r.hint = { p, t: 0 }; p.wig = 0; a.sfx('twinkle'); }
+        if (left.length) { const p = left[(Math.random() * left.length) | 0]; r.hint = { p, t: 0 }; r.hints++; p.wig = 0; a.sfx('twinkle'); }
         r.idle = 0;
       }
       if (r.hint) {
@@ -460,7 +474,7 @@ export class PuzzleGame {
     }
     const bt = this.btnRect();
     drawMenuButton(ctx, bt.x, bt.y, bt.s, this.btnPress != null, 4);
-    this.drawMeter(ctx, r);
+    if (this.mode === 'auto') this.badge.draw(ctx); else this.drawMeter(ctx, r);
     const b = r.board, P = b.P;
     const bump = R(this.bump * 1.4);
     // board frame

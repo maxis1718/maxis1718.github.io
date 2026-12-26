@@ -9,6 +9,7 @@ import { drawBg, drawPanel, drawIconButton, drawIcon, PAL, tint, shade, mix, rou
 import { FX } from '../ui/fx.js';
 import { prepare, pixelSprite, loadImage, BY_ID } from '../core/poke.js';
 import { buildPicture, flood, grabFrom, makeCrates } from './ants/grid.js';
+import { Ladder, LevelBadge, quality } from '../core/progress.js';
 import { antSprite, drawBlock, drawCube, renderPicture, drawCrate, drawSlot, holeSprite, drawFF, SAND, SAND2, SAND3 } from './ants/art.js';
 
 const R = Math.round;
@@ -37,10 +38,13 @@ export class AntGame {
     this.app = app; this.fx = new FX(); this.t = 0;
     this.count = 0; this.queueIds = FAVS.slice(); this.seed = (Math.random() * 1e4) | 0;
     this.speed = 1; this.ffPress = 0; this.snd = {}; this.r = null; this.lastLv = 0;
+    // remembered level; first picture of a visit one level easier (warm-up)
+    this.ladder = new Ladder(app, 'ants', { max: LEVELS.length, per: 3 });
+    this.badge = new LevelBadge(app, this.ladder);
   }
   enter() { this.app.bgm('balls'); this.newRound(); }
   exit() { this.r = null; }
-  get lv() { return Math.min(LEVELS.length - 1, Math.floor(this.count / PER_LEVEL)); }
+  get lv() { return Math.min(LEVELS.length, this.ladder.play) - 1; }
 
   nextId() {
     if (!this.queueIds.length) this.queueIds = shuffle(POOL.slice()).concat(FAVS.slice(0, 4));
@@ -54,7 +58,7 @@ export class AntGame {
       id, lv, cfg, N: cfg.N, phase: 'load', pt: 0, seed: ++this.seed,
       cells: null, pal: null, res: null, fl: null, dirty: true, redraw: true, picC: null,
       cols: [], slots: [], nSlots: SLOTS0, ants: [], idle: 0, stuck: 0, helperT: 0, total: 0, done: 0,
-      levelUp: lv > this.lastLv, win: 0, spr: null, dance: [], hintK: 0, arrowPress: 0,
+      helps: 0, hints: 0, win: 0, spr: null, dance: [], hintK: 0, arrowPress: 0,
     });
     this.lastLv = lv;
     this.layout();
@@ -75,7 +79,6 @@ export class AntGame {
     r.phase = 'play'; r.pt = 0; r.dirty = true; r.redraw = true;
     this.layout(true);
     this.app.sfx('reveal');
-    if (r.levelUp) { this.fx.stars(this.app.W / 2, this.L.pic.y + this.L.pic.size / 2, 12); this.app.sfx('levelup'); }
     prepare(r.id, [this.sprN()]).catch(() => {});
   }
   mkCrate(col, n) { return { col, n, left: n, toSend: n, x: 0, y: 0, s: 0, tx: 0, ty: 0, ts: 0, state: 'queue', press: 0, wob: 0, cool: 0, bump: 0, pop: 0, glow: 0, born: 0, wait: 0 }; }
@@ -223,6 +226,8 @@ export class AntGame {
     this.fx.update(dt);
     this.ffPress = Math.max(0, this.ffPress - 0.12 * dt);
     r.pt += dt;
+    events = this.badge.input(events);
+    this.badge.update(dt);
     for (const e of events) if (e.t === 'down') this.onDown(e.x, e.y);
     if (r.phase === 'load') return;
     if (r.phase === 'win') { this.updateWin(dt); this.animCrates(dt); this.popCrates(dt); return; }
@@ -324,7 +329,7 @@ export class AntGame {
       if (r.stuck > 45) {
         r.stuck = 0;
         if (r.nSlots < SLOTS_MAX) {
-          r.nSlots++; this.layout();
+          r.nSlots++; r.helps++; this.layout();
           const p = this.slotPos(r.nSlots - 1);
           this.fx.sparkle(p.x + p.s / 2, p.y + p.s / 2, 10, p.s * 0.6); this.fx.ring(p.x + p.s / 2, p.y + p.s / 2, p.s);
           this.sfx('twinkle');
@@ -332,7 +337,7 @@ export class AntGame {
           // a waiting crate hops back to the queue so a useful one can come in
           const k = r.slots.map((c, i) => i).reverse().find((i) => r.slots[i].state === 'slot' && !this.reachable(r.slots[i].col));
           if (k != null) {
-            const c = r.slots.splice(k, 1)[0];
+            const c = r.slots.splice(k, 1)[0]; r.helps++;
             c.state = 'queue'; c.n = c.left; c.toSend = c.left;
             let best = 0; r.cols.forEach((col, j) => { if (col.length < r.cols[best].length) best = j; });
             if (!r.cols.length) r.cols.push([]);
@@ -346,8 +351,8 @@ export class AntGame {
     r.hintK = 0;
     if (r.idle > HINT_IDLE && !full) {
       const fronts = r.cols.filter((c) => c.length).map((c) => c[0]);
-      if (fronts.some((c) => this.reachable(c.col))) r.hintK = 1;
-      else if (this.promote()) { r.idle = HINT_IDLE - 120; }
+      if (fronts.some((c) => this.reachable(c.col))) { if (!r.hinted) { r.hinted = true; r.hints++; } r.hintK = 1; }
+      else if (this.promote()) { r.idle = HINT_IDLE - 120; r.hints++; }
     }
   }
   promote() {
@@ -369,6 +374,8 @@ export class AntGame {
     const r = this.r, a = this.app, L = this.L;
     r.phase = 'win'; r.win = 0;
     this.count++;
+    // no helper slots / hints -> 2 stars; needed a lot of help -> no star
+    this.badge.result(this.ladder.finish(quality(r.helps === 0 && r.hints === 0, r.helps >= 3 || r.hints >= 3)), 120);
     a.sfx('done');
     this.fx.confetti(a.W, 90);
     this.fx.stars(L.pic.x + L.pic.size / 2, L.pic.y + L.pic.size / 2, 14, 3);
@@ -396,7 +403,7 @@ export class AntGame {
     }
     if (r.phase === 'win') { if (r.win > 70) { r.arrowPress = 1; this.app.sfx('select'); this.newRound(); } return; }
     if (r.phase !== 'play') return;
-    r.idle = 0;
+    r.idle = 0; r.hinted = false;
     // queue fronts (forgiving hit box = whole column strip)
     for (let k = 0; k < r.cols.length; k++) {
       const col = r.cols[k]; if (!col.length) continue;
@@ -465,6 +472,7 @@ export class AntGame {
     for (const c of r.slots) if (c.state === 'fly') this.drawSlotCrate(ctx, c);
     if (r.phase === 'win') this.drawWin(ctx);
     this.fx.draw(ctx);
+    this.badge.draw(ctx);
   }
 
   drawAnts(ctx) {

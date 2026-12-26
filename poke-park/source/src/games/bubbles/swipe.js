@@ -9,6 +9,7 @@ import { FX } from '../../ui/fx.js';
 import { prepare, pixelSprite } from '../../core/poke.js';
 import { BCOL, bubbleArt, faceN, dotArt } from './art.js';
 import { R, PER, pickLevel, Celebration, TSEED, BSEED } from './common.js';
+import { Ladder, LevelBadge, quality } from '../../core/progress.js';
 
 const STAGES = [{ n: 4, goal: 9 }, { n: 4, goal: 12 }, { n: 5, goal: 15 }, { n: 6, goal: 18 }];
 const HINT_AFTER = 480;
@@ -20,16 +21,18 @@ export class SwipeMode {
     this.g = []; this.L = null; this.phase = 'idle';
     this.drag = null; this.combo = 0; this.cshow = null; this.fly = [];
     this.idle = 0; this.hint = null; this.cel = null;
+    this.ladder = new Ladder(app, 'bubbles.swipe', { max: STAGES.length, per: 5 });
+    this.badge = new LevelBadge(app, this.ladder);
   }
   enter() { this.app.bgm('balls'); this.newLevel(); }
   exit() { this.fx.clear(); this.drag = null; }
-  get stage() { return STAGES[Math.min(STAGES.length - 1, Math.floor(this.wins / PER))]; }
+  get stage() { return STAGES[Math.min(STAGES.length, this.ladder.play) - 1]; }
 
   // ------------------------------------------------------------------ level
   newLevel() {
     const st = this.stage;
     Object.assign(this, pickLevel(this.featI++, st.n));
-    this.goal = st.goal; this.got = 0; this.shown = 0;
+    this.goal = st.goal; this.got = 0; this.shown = 0; this.moves = 0; this.hints = 0;
     this.phase = 'fall'; this.drag = null; this.combo = 0; this.cshow = null; this.fly = [];
     this.idle = 0; this.hint = null; this.cel = null; this.lastFeat = null;
     this.layout(true);
@@ -226,7 +229,7 @@ export class SwipeMode {
     this.drag = null;
     const o = this.g[d.r][d.c];
     o.sqv -= 0.05;
-    if (d.swaps > 0) { this.combo = 0; this.startResolve(); }
+    if (d.swaps > 0) { this.combo = 0; this.moves++; this.startResolve(); }
     else this.app.sfx('drop');
   }
 
@@ -298,7 +301,7 @@ export class SwipeMode {
   }
   goNext() {
     this.wins++;
-    this.app.sfx(this.wins % PER === 0 && this.wins / PER < STAGES.length ? 'levelup' : 'select');
+    this.app.sfx('select');
     this.fx.clear();
     this.newLevel();
   }
@@ -308,6 +311,8 @@ export class SwipeMode {
     this.t += dt;
     const L = this.L;
     if (!L) return;
+    events = this.badge.input(events);
+    this.badge.update(dt);
     for (const e of events) {
       if (e.t === 'down') this.down(e);
       else if (e.t === 'move') this.move(e);
@@ -330,6 +335,8 @@ export class SwipeMode {
         if (this.phase === 'pop') this.collapse();
         else {
           this.phase = 'cel';
+          // few moves for the goal, no hint -> 2 stars; many moves or hints -> no star
+          this.badge.result(this.ladder.finish(quality(this.moves <= Math.ceil(this.goal / 3) + 1 && this.hints === 0, this.moves >= this.goal + 4 || this.hints >= 2)), 110);
           const p = this.lastFeat || { x: L.bx + L.bw / 2, y: L.by + L.bh / 2 };
           this.cel = new Celebration(this.app, this.fx, this.feat, p, { x: L.bx, y: L.by, w: L.bw, h: L.bh }, L.N);
           const gp = L.goal;
@@ -385,7 +392,7 @@ export class SwipeMode {
     // idle hint
     if (this.phase === 'idle' && !this.drag) {
       this.idle += dt;
-      if (this.idle > HINT_AFTER && !this.hint) { this.hint = this.findHint() || []; this.hintT = 0; }
+      if (this.idle > HINT_AFTER && !this.hint) { this.hint = this.findHint() || []; this.hintT = 0; this.hints++; }
       if (this.hint) this.hintT += dt;
     }
 
@@ -433,7 +440,7 @@ export class SwipeMode {
     }
     this.drawGoal(ctx);
     for (const f of this.fly) { const art = dotArt(Math.max(5, L.rad >> 2), true, f.k); ctx.drawImage(art, R(f.x - art.width / 2), R(f.y - art.height / 2)); }
-    this.drawDots(ctx);
+    this.badge.draw(ctx);
     if (this.cshow) this.drawCombo(ctx);
     if (this.cel) this.cel.draw(ctx);
     this.fx.draw(ctx);

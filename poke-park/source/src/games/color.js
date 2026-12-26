@@ -7,6 +7,7 @@ import { loadImage, prepare, pixelSprite, BY_ID, resetFailed } from '../core/pok
 import { segment } from './color/segment.js';
 import { paletteFor, drawPot, makePaint, RAINBOW_P, cleanColour, fromHex, hex, ERASE } from './color/paint.js';
 import { drawIcon } from '../ui/kit.js';
+import { Ladder, LevelBadge } from '../core/progress.js';
 
 const R = Math.round;
 const FAVS = [25, 94, 1, 4, 7, 393, 702, 235];
@@ -50,6 +51,10 @@ export class ColorGame {
     this.fx = new FX();
     this.t = 0;
     this.n = +(app.store.get('color.n') || 0) || 0; // pictures finished ever (for variety)
+    // remembered region-count level (+1 every 2 pictures) and which Pokémon she already coloured; first picture of a
+    // visit is one level easier (warm-up). Colouring is never 'slow' and never steps down.
+    this.ladder = new Ladder(app, 'color', { max: LEVELS.length, per: 2, demote: 0, legacy: () => Math.min(4, 1 + Math.floor(this.n / 3)) });
+    this.badge = new LevelBadge(app, this.ladder);
     this.round = 0;
     this.order = opts.ids ? opts.ids.slice() : this.makeOrder();
     this.state = 'loading';
@@ -61,6 +66,18 @@ export class ColorGame {
     this.toolHop = {}; this.brushed = false; this.dirty = false; this.lastBrushSfx = -99;
   }
   makeOrder() {
+    // pictures she has not coloured yet come first (favourites sprinkled in); coloured ones after, oldest first
+    const seen = Array.isArray(this.ladder.data.seen) ? this.ladder.data.seen : [];
+    if (seen.length) {
+      const all = FAVS.concat(OTHERS).filter((id) => BY_ID[id]);
+      let fresh = all.filter((id) => !seen.includes(id));
+      if (fresh.length < 4) { this.ladder.data.seen = []; fresh = all; }
+      const favs = fresh.filter((id) => FAVS.includes(id)), oth = fresh.filter((id) => !FAVS.includes(id)).sort(() => Math.random() - 0.5);
+      const out = [];
+      if (favs.length) out.push(favs.shift()); // warm-up picture: a favourite
+      for (let i = 0; i < oth.length; i++) { out.push(oth[i]); if (i % 3 === 2 && favs.length) out.push(favs.shift()); }
+      return out.concat(favs, seen.filter((id) => all.includes(id) && !out.includes(id)));
+    }
     const sh = OTHERS.filter((id) => BY_ID[id]).sort(() => Math.random() - 0.5);
     const out = FAVS.slice();
     // after the favourites: mostly new friends, with a favourite again every 4th picture
@@ -78,7 +95,7 @@ export class ColorGame {
     this.startRound();
   }
   exit() { this.dead = true; clearTimeout(this.retryT); clearTimeout(this.warmT); }
-  level() { if (this.opts.level != null) return this.opts.level; return Math.min(LEVELS.length - 1, this.round + (this.n >= 12 ? 1 : 0)); }
+  level() { if (this.opts.level != null) return this.opts.level; return Math.min(LEVELS.length, this.ladder.play) - 1; }
   startRound() {
     const id = this.order[this.round % this.order.length];
     this.curId = id;
@@ -104,7 +121,7 @@ export class ColorGame {
   }
   warmNext() { // build the next picture while the party plays (nobody notices a short hitch then)
     const nid = this.order[(this.round + 1) % this.order.length];
-    const lvl = Math.min(LEVELS.length - 1, this.level() + 1);
+    const lvl = this.level();
     this.warmT = setTimeout(() => { if (!this.dead) { buildPage(nid, this.long, lvl); prepare(nid, [this.L.thumbN]); } }, 900);
   }
   setPage(p) {
@@ -332,6 +349,8 @@ export class ColorGame {
     const a = this.app;
     this.t += dt; this.idle += dt;
     if (!this.L) this.layout();
+    if (this.opts.level == null) events = this.badge.input(events);
+    this.badge.update(dt);
     for (const e of events) {
       if (e.t === 'key') {
         if (this.state === 'play' && /^[1-6]$/.test(e.key)) this.pickPot(+e.key - 1);
@@ -430,6 +449,9 @@ export class ColorGame {
   celebrate() {
     const a = this.app, L = this.L;
     this.state = 'done'; this.doneT = 0; this.hop = 70;
+    const seen = (Array.isArray(this.ladder.data.seen) ? this.ladder.data.seen : []).filter((id) => id !== this.curId);
+    seen.push(this.curId); this.ladder.data.seen = seen.slice(-60);
+    if (this.opts.level == null) this.badge.result(this.ladder.finish('ok'), 130); else this.ladder.save();
     this.warmNext();
     this.fx.confetti(a.W, 80);
     this.fx.stars(L.px + L.pw / 2, L.py + L.ph / 2, 10, 3);
@@ -480,6 +502,7 @@ export class ColorGame {
     this.drawTools(ctx);
     if (this.nextVisible()) this.drawNext(ctx);
     this.fx.draw(ctx);
+    if (this.opts.level == null) this.badge.draw(ctx);
   }
   drawLoading(ctx) {
     const A = this.L.area, cx = A.x + R(A.w / 2), cy = A.y + R(A.h / 2), t = this.loadT;

@@ -2,11 +2,12 @@
 // pops in a rising chain, bubbles above fall with a bouncy squash, empty columns slide together (towards the middle).
 // A lone bubble just wobbles. No moves, no timer, no game over: when no group is left the leftovers pop themselves.
 // Cleared board -> the level's Pokémon pops out of the last bubble and dances, then the next board.
-// Progression (restarts easiest every visit, each size done 5 times): 2c 4x4 -> 3c 5x5 -> 3c 6x6 -> 4c 6x7.
+// Progression (remembered, core/progress.js; warm-up board one size smaller each visit): 2c 4x4 -> 3c 5x5 -> 3c 6x6 -> 4c 6x7.
 import { drawBg, drawPanel, drawTile, drawIcon, drawStar, PAL } from '../../ui/kit.js';
 import { FX } from '../../ui/fx.js';
 import { prepare, pixelSprite, ROSTER, BY_ID } from '../../core/poke.js';
 import { BCOL, bubbleArt, faceN, dotArt } from './art.js';
+import { Ladder, LevelBadge, quality } from '../../core/progress.js';
 
 const R = Math.round;
 const STAGES = [{ n: 2, c: 4, r: 4 }, { n: 3, c: 5, r: 5 }, { n: 3, c: 6, r: 6 }, { n: 4, c: 6, r: 7 }];
@@ -42,6 +43,8 @@ export class TapMode {
     this.cols = []; this.chains = []; this.cel = null; this.idle = 0; this.stuck = 0;
     this.hint = new Set(); this.L = null; this.press = 0; this.dotPop = 0;
     this.featI = 0;
+    this.ladder = new Ladder(app, 'bubbles.tap', { max: STAGES.length, per: 5 });
+    this.badge = new LevelBadge(app, this.ladder);
   }
   enter() {
     this.app.bgm('balls');
@@ -49,12 +52,12 @@ export class TapMode {
   }
   exit() { this.chains.length = 0; this.fx.clear(); }
 
-  get stage() { return STAGES[Math.min(STAGES.length - 1, Math.floor(this.wins / PER))]; }
+  get stage() { return STAGES[Math.min(STAGES.length, this.ladder.play) - 1]; }
 
   // ------------------------------------------------------------------ level setup
   newLevel() {
     const st = this.stage;
-    this.st = st;
+    this.st = st; this.lone = 0; this.moves = 0; this.hints = 0; this.time = 0;
     const feat = FEAT[this.featI++ % FEAT.length];
     const fcol = BCOL[BY_ID[feat].color] ? BY_ID[feat].color : 'yellow';
     const pool = shuffle(BASE.filter((c) => c !== fcol));
@@ -191,7 +194,8 @@ export class TapMode {
     const b = this.cols[h[0]][h[1]];
     if (b.dying) return;
     const g = this.group(h[0], h[1]);
-    if (g.length < 2) { b.wob = 1; this.app.sfx('tap'); return; }
+    if (g.length < 2) { b.wob = 1; this.lone++; this.app.sfx('tap'); return; }
+    this.moves++;
     const n = g.length, step = n <= 4 ? 6 : n <= 10 ? 4.5 : 3.4;
     const items = g.map(([c, r], i) => { const bb = this.cols[c][r]; bb.dying = 1; return { b: bb, at: 2 + i * step }; });
     this.chains.push({ t: 0, items, n, soft: false });
@@ -212,7 +216,7 @@ export class TapMode {
 
   goNext() {
     this.wins++;
-    this.app.sfx(this.wins % PER === 0 && this.wins / PER < STAGES.length ? 'levelup' : 'select');
+    this.app.sfx('select');
     this.fx.clear();
     this.newLevel();
   }
@@ -222,6 +226,9 @@ export class TapMode {
     this.t += dt;
     const L = this.L;
     if (!L) return;
+    events = this.badge.input(events);
+    this.badge.update(dt);
+    if (!this.cel) this.time += dt;
     for (const e of events) if (e.t === 'down') this.tap(e.x, e.y);
     this.press = Math.max(0, this.press - dt / 8);
     this.peekWob = Math.max(0, (this.peekWob || 0) - dt / 40);
@@ -282,7 +289,7 @@ export class TapMode {
       this.idle += dt;
       if (this.idle > HINT_AFTER && !this.hint.size && !this.chains.length && this.settled()) {
         const bg = this.biggest();
-        if (bg.length >= 2) for (const [c, r] of bg) this.hint.add(this.cols[c][r]);
+        if (bg.length >= 2) { this.hints++; for (const [c, r] of bg) this.hint.add(this.cols[c][r]); }
       }
     }
 
@@ -312,6 +319,9 @@ export class TapMode {
   }
 
   celebrate() {
+    // few lone taps, no hint, quick -> 2 stars; lots of lone taps or hints -> no star
+    const n = this.st.c * this.st.r;
+    this.badge.result(this.ladder.finish(quality(this.lone <= 2 && this.hints === 0 && this.time < n * 45, this.lone >= 10 || this.hints >= 2)), 110);
     const L = this.L, p = this.lastPos || { x: L.bx + L.bw / 2, y: L.by + L.bh / 2 };
     this.cel = { t: 0, idle: 0, sx: p.x, sy: p.y, x: p.x, y: p.y, tx: L.bx + L.bw / 2, ty: L.by + L.bh * 0.4, hop: 0, jingle: false, col: BY_ID[this.feat] ? BY_ID[this.feat].color : 'yellow' };
     this.fx.burst(p.x, p.y, 30, [PAL.white, PAL.yellow, (BCOL[this.cel.col] || BCOL.yellow).base], 3);
@@ -352,7 +362,7 @@ export class TapMode {
       ctx.drawImage(art.c, x, y, w, h);
     }
     ctx.restore();
-    this.drawDots(ctx);
+    this.badge.draw(ctx);
     if (L.peek && !this.cel) this.drawPeek(ctx);
     if (this.cel) this.drawCel(ctx);
     this.fx.draw(ctx);

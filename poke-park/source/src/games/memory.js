@@ -1,12 +1,14 @@
 // 翻翻卡 — memory game. Two alternating round kinds:
 //  recall ("剛剛是誰？"): N cards shown, they flip down, one glows -> pick who it was from big picture choices.
 //  pairs: classic flip-two-find-the-same.
-// Progression: pairs 2 -> 3 -> 4 -> 6 pairs, recall 1 -> 2 -> 3 -> 4 cards, interleaved; a star meter fills per round.
+// Progression (remembered between visits, core/progress.js Ladder; level L = pairs PAIRS[L-1] & recall RECALL[L-1],
+// interleaved; first round of a visit is one level easier). A star flies into the level badge per round.
 import { drawBg, drawTile, drawStar, drawIcon, PAL } from '../ui/kit.js';
 import { FX } from '../ui/fx.js';
 import { prepare, pixelSprite, BY_ID } from '../core/poke.js';
 import { Picker, TilePicker, shuffle } from './memory/pick.js';
 import { prepareTiles, tileCanvas, TILE_ASPECT } from './memory/mjtiles.js';
+import { Ladder, LevelBadge, quality } from '../core/progress.js';
 import { THEMES, TINT, rr, disk, backFace, frontFace, spriteBox, drawPoke, arrow } from './memory/art.js';
 
 const R = Math.round;
@@ -15,19 +17,10 @@ const PAIRS = [2, 3, 4, 6];
 const PEEK = [90, 150, 240, 330];        // peek frames scale with difficulty: 4 cards 1.5 s, 6 → 2.5 s, 8 → 4 s, 12 → 5.5 s
 const RECALL = [[1, 2], [2, 3], [3, 3], [4, 4]]; // [cards, choices]
 const SHOW = [150, 165, 190, 215];        // frames the recall cards stay up
-const METER = 5;
 const PRAISE = ['great', 'yay', 'wow', 'great', 'yay'];
 const COLHEX = { yellow: PAL.yellow, green: PAL.green, red: PAL.red, blue: PAL.blue, white: PAL.white, brown: PAL.brown, pink: PAL.pink, black: PAL.black, purple: PAL.purple, gray: PAL.gray };
 
 const backOut = (p) => { const q = p - 1, k = 1.4; return 1 + (k + 1) * q * q * q + k * q * q; };
-// gentle ramp: pairs 2,2,3,3,4,4,6 pairs (4 cards first, twice), recall 1,1,2,2,3,3,4 cards; interleaved
-// parents' ramp: finish each size 5 times before it gets harder — pairs 4 cards x5, 6 x5, 8 x5, then 12;
-// recall rounds (interleaved) ramp the same way: 1 card x5, 2 x5, 3 x5, then 4
-const PAIR_LV = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3];
-const RECALL_LV = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3];
-// round order cycles: Pokémon pairs -> mahjong pairs -> recall (Pokémon / mahjong alternating).
-// Levels come from how many rounds of that kind were completed (pairs of both kinds count together).
-const lvOf = (n, tbl) => (n < tbl.length ? tbl[n] : 3);
 
 // best grid for n items of aspect (w/h) in an area; incomplete last row is centred
 function fitGrid(n, area, aspect, gap, maxW, exact, preferCols) {
@@ -68,16 +61,15 @@ function mkCard(id) { return { id, face: 0, f: 0, pop: 0, popTo: 1, popDelay: 0,
 export class MemoryGame {
   constructor(app) {
     this.app = app; this.fx = new FX(); this.picker = new Picker(); this.tiles = new TilePicker();
-    this.nPairs = 0; this.nRecall = 0; // rounds made so far this visit (each is completed before the next is made)
     this.t = 0; this.r = null; this.next = null;
     this.vq = []; this.vBusy = false; this.vT = 0;
     const st = app.store;
-    this.stars = clamp(parseInt(st.get('memory.stars') || '0', 10) || 0, 0, METER - 1);
-    const saved = parseInt(st.get('memory.step') || '0', 10) || 0;
-    this.step = 0; void saved; // always start easy: 4 cards (2 pairs) first
+    // remembered level (old saves: 'memory.step' = rounds ever played); resume, warm-up round one level easier
+    this.ladder = new Ladder(app, 'memory', { max: PAIRS.length, per: 5, legacy: () => 1 + Math.floor((parseInt(st.get('memory.step') || '0', 10) || 0) / 8) });
+    this.badge = new LevelBadge(app, this.ladder);
+    this.step = (this.ladder.data.step | 0) || 0; // round-kind cycle continues where it stopped
     this.themeI = (Math.random() * THEMES.length) | 0;
     this.flying = null;     // star flying to the meter
-    this.meterPop = 0; this.bigT = -1;
     this.lastSprite = new Map();
     this.downs = new Map(); // pointer id -> choice index pressed (for squish)
   }
@@ -105,7 +97,7 @@ export class MemoryGame {
     const k3 = step % 3;
     const type = k3 === 2 ? 'recall' : 'pairs';
     const kind = k3 === 0 ? 'poke' : k3 === 1 ? 'mj' : (((step / 3) | 0) % 2 ? 'mj' : 'poke');
-    const lv = type === 'pairs' ? lvOf(this.nPairs++, PAIR_LV) : lvOf(this.nRecall++, RECALL_LV);
+    const lv = Math.min(PAIRS.length, this.ladder.play) - 1;
     const r = { step, type, kind, lv, phase: 'load', pt: 0, cards: [], choices: [], ready: false, theme: kind === 'mj' ? THEMES[0] : THEMES[this.themeI++ % THEMES.length] };
     if (r.type === 'pairs') {
       const P = PAIRS[r.lv];
@@ -114,7 +106,7 @@ export class MemoryGame {
       else { ids = this.picker.pick(P, P <= 3 ? 1 : 2); this.picker.commit(ids); }
       r.ids = ids;
       r.cards = shuffle(ids.concat(ids)).map(mkCard);
-      r.open = []; r.misT = 0; r.idle = 0; r.found = 0;
+      r.open = []; r.misT = 0; r.idle = 0; r.found = 0; r.mis = 0; r.time = 0;
     } else {
       const [n, nc] = RECALL[r.lv];
       const mj = kind === 'mj';
@@ -201,7 +193,10 @@ export class MemoryGame {
     const r = this.r;
     if (!r) return;
     r.pt += dt;
+    if (r.phase === 'play' || r.phase === 'ask') r.time = (r.time || 0) + dt;
     this.tickVoice(dt);
+    events = this.badge.input(events);
+    this.badge.update(dt);
     for (const e of events) this.input(e);
     this.phaseLogic(dt);
     // card animation
@@ -228,17 +223,10 @@ export class MemoryGame {
     if (this.flying) {
       this.flying.t += dt / 40;
       if (this.flying.t >= 1) {
-        this.flying = null; this.stars++; this.meterPop = 1; this.app.sfx('twinkle');
-        const m = this.meterPos(this.stars - 1); this.fx.stars(m.x, m.y, 6, 1.6);
-        if (this.stars >= METER) { this.bigT = 0; this.app.sfx('levelup'); this.say('wow', 10); this.fx.confetti(this.app.W, 90); }
-        this.app.store.set('memory.stars', this.stars >= METER ? 0 : this.stars);
+        const f = this.flying; this.flying = null;
+        this.badge.result(f.res, 24);
+        if (f.res.promoted) this.say('wow', 30);
       }
-    }
-    this.meterPop = Math.max(0, this.meterPop - dt / 20);
-    if (this.bigT >= 0) {
-      this.bigT += dt;
-      if (((this.bigT / 9) | 0) !== (((this.bigT - dt) / 9) | 0) && this.bigT < 80) { const m = this.meterPos((Math.random() * METER) | 0); this.fx.sparkle(m.x, m.y, 2, 6); }
-      if (this.bigT > 110) { this.bigT = -1; this.stars = 0; }
     }
     // gentle ambient sparkle on matched cards
     if (((this.t / 50) | 0) !== (((this.t - dt) / 50) | 0)) {
@@ -307,11 +295,6 @@ export class MemoryGame {
     }
   }
 
-  meterPos(i) {
-    const a = this.app, gap = 17;
-    return { x: R(a.W / 2 - ((METER - 1) * gap) / 2 + i * gap), y: 17 };
-  }
-
   phaseLogic(dt) {
     const r = this.r, a = this.app;
     const allPopped = () => r.cards.every((c) => c.pop >= 1);
@@ -348,7 +331,7 @@ export class MemoryGame {
             if (r.kind === 'poke') { this.vq.length = 0; this.say('p:' + p.id); }
             for (const c of [p, q]) { this.fx.stars(c.x + c.w / 2, c.y + c.h / 2, 6, 1.8); this.fx.sparkle(c.x + c.w / 2, c.y + c.h / 3, 4, c.w / 3); }
             if (r.found >= r.ids.length) { this.setPhase('allfound'); }
-          } else r.misT = 54;
+          } else { r.misT = 54; r.mis++; }
         }
         if (r.misT > 0) {
           r.misT -= dt;
@@ -395,9 +378,9 @@ export class MemoryGame {
         }
         break;
       case 'leave':
-        if (r.cards.every((c) => c.pop <= 0) && r.choices.every((c) => c.pop <= 0) && r.pt > 12 && this.bigT < 0) {
+        if (r.cards.every((c) => c.pop <= 0) && r.choices.every((c) => c.pop <= 0) && r.pt > 12 && !this.flying) {
           this.step++;
-          this.app.store.set('memory.step', this.step);
+          this.ladder.data.step = this.step; this.ladder.save();
           this.r = this.next && this.next.step === this.step ? this.next : this.makeRound(this.step);
           this.next = null;
           this.downs.clear();
@@ -416,7 +399,17 @@ export class MemoryGame {
     // star flies from the middle of the board to the meter
     const xs = r.cards.map((c) => c.x + c.w / 2), ys = r.cards.map((c) => c.y + c.h / 2);
     const fx0 = xs.reduce((s, v) => s + v, 0) / xs.length, fy0 = ys.reduce((s, v) => s + v, 0) / ys.length;
-    if (this.stars < METER) this.flying = { x0: fx0, y0: fy0, t: -0.6, slot: this.stars };
+    // remember the round: few mismatches / right first time & quick -> 2 stars; lots of misses -> none
+    const q = r.type === 'pairs'
+      ? quality(r.mis <= Math.floor(r.ids.length / 2) && r.time < r.ids.length * 300, r.mis >= r.ids.length * 2 + 2)
+      : quality(r.wrongs === 0 && r.time < 300, r.wrongs >= 2);
+    this.ladder.data.step = r.step + 1;
+    const res = this.ladder.finish(q);
+    if (res.gained > 0 || res.warm) {
+      const per = this.ladder.per, slot = res.warm ? -1 : res.promoted ? per - 1 : Math.max(0, this.ladder.pts - 1);
+      const m = slot < 0 ? this.badge.medalPos() : this.badge.starPos(slot);
+      this.flying = { x0: fx0, y0: fy0, t: -0.6, tx: m.x, ty: m.y, res };
+    } else this.badge.result(res);
     this.fx.stars(fx0, fy0, 10, 2.6);
     // preload the next round while we celebrate
     this.next = this.makeRound(r.step + 1);
@@ -431,11 +424,11 @@ export class MemoryGame {
     const order = r.cards.slice().sort((p, q) => this.z(p) - this.z(q));
     for (const c of order) this.drawCard(ctx, c, r);
     if (r.type === 'recall' || r.phase === 'peek') this.drawRecallUI(ctx, r);
-    this.drawMeter(ctx);
+    this.badge.draw(ctx);
     this.fx.draw(ctx);
     if (this.flying && this.flying.t > 0) {
       const f = this.flying, k = f.t, e = 1 - (1 - k) ** 2;
-      const m = this.meterPos(f.slot);
+      const m = { x: f.tx, y: f.ty };
       const x = f.x0 + (m.x - f.x0) * e, y = f.y0 + (m.y - f.y0) * e - Math.sin(k * Math.PI) * 40;
       drawStar(ctx, x, y, k < 0.75 ? 2 : 1);
     }
@@ -548,14 +541,4 @@ export class MemoryGame {
     }
   }
 
-  drawMeter(ctx) {
-    for (let i = 0; i < METER; i++) {
-      const m = this.meterPos(i);
-      const filled = i < this.stars;
-      if (!filled) { drawIcon(ctx, 'star', m.x, m.y + 1, 'rgba(74,44,42,0.18)'); continue; }
-      const pop = i === this.stars - 1 ? this.meterPop : 0;
-      const big = this.bigT >= 0 ? Math.abs(Math.sin(this.bigT / 6 + i)) * 0.4 : 0;
-      drawStar(ctx, m.x, m.y - R(big * 6), pop > 0.4 ? 2 : 1);
-    }
-  }
 }
