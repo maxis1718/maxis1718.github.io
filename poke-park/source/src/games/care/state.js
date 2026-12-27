@@ -3,9 +3,9 @@ import { loadProgress, saveProgress } from '../../core/progress.js';
 import { LINES, LINE_KEYS } from './friends.js';
 
 const KEY = 'care2';
-export const MAX_PETS = 3;
-export const DAILY_WISHES = 5;
-export const EVO = [{ hearts: 20, days: 3 }, { hearts: 60, days: 8 }];
+export const MAX_PETS = 4;
+export const DAILY_WISHES = 10;  // shared by all 4 pets
+export const EVO = [{ hearts: 12, days: 3 }, { hearts: 36, days: 8 }];  // per pet; hearts are split across 4 pets
 
 // ---------- clock ----------
 let offset = 0;
@@ -20,10 +20,10 @@ export function now() { return Date.now() + offset; }
 export function setClock(ms) { offset = ms - Date.now(); }       // test hook
 export function shiftClock(hours) { offset += hours * 3.6e6; }  // test hook
 export function dayKey(ms = now()) { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-/** 'morning' 6:30-11, 'day', 'evening' 19-20, 'night' 20-6:30 */
+/** 'morning' 8:00-11, 'day', 'evening' 19-20:30, 'night' 20:30-8:00 (her bedtime / wake-up) */
 export function partOfDay(ms = now()) {
   const d = new Date(ms), m = d.getHours() * 60 + d.getMinutes();
-  if (m >= 20 * 60 || m < 6 * 60 + 30) return 'night';
+  if (m >= 20 * 60 + 30 || m < 8 * 60) return 'night';
   if (m < 11 * 60) return 'morning';
   if (m >= 19 * 60) return 'evening';
   return 'day';

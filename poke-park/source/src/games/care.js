@@ -8,7 +8,9 @@
 import { PAL, drawTile, drawPanel, roundRect, shade, tint, mix, drawStar } from '../ui/kit.js';
 import { FX } from '../ui/fx.js';
 import { prepare, pixelSprite } from '../core/poke.js';
-import { Ladder, LevelBadge, quality } from '../core/progress.js';
+import { Ladder, LevelBadge, quality, saveProgress } from '../core/progress.js';
+import { drawIconButton } from '../ui/kit.js';
+import { drawText } from '../ui/text.js';
 import { FRIENDS, LINES, LINE_KEYS } from './care/friends.js';
 import {
   FOODS, ACCS, drawMap, mapCanvas, drawGlasses, drawScarf, drawModeIcon, drawLamp, roomBg, drawWindow, disc, ellipse,
@@ -73,7 +75,7 @@ export class CareGame {
   get footX() { return R(this.baseX + this.px); }
   get part() { return partOfDay(); }
   get night() { return this.part === 'night'; }
-  save() { this.S.last = now(); saveState(this.app, this.S); }
+  save() { if (this.noSave || !this.S) return; this.S.last = now(); saveState(this.app, this.S); }
   /** frame-based timer (ms at 60 fps) — keeps sequences in step with the game clock (and headless tests) */
   later(fn, ms) { (this.timers || (this.timers = [])).push({ f: (ms || 0) / 16.67, fn }); }
   outfit() { const p = this.P; if (!p) return {}; p.outfit = p.outfit || {}; return p.outfit; }
@@ -89,8 +91,11 @@ export class CareGame {
     tick(S);
     const away = now() - (+S.last || now());
     const newDay = rollDay(S);
+    // she cares for all her favourites at once: every line gets an egg (existing pets kept)
+    const fresh = !S.order.length;
+    for (const k of LINE_KEYS) if (!S.pets[k]) { S.pets[k] = newEgg(k, now()); S.order.push(k); }
+    if (fresh) { S.active = S.order[0]; if (S.legacy && !S.legacyUsed) { const p = S.pets[S.active]; p.hearts = S.legacy.hearts; S.totalHearts += S.legacy.hearts; S.legacyUsed = 1; checkUnlocks(S); } this.save(); }
     this.prepAll();
-    if (!S.order.length) { this.openChooser(LINE_KEYS); this.save(); return; }
     if (!S.active) S.active = S.order[0];
     this.applyTime(true);
     // missed you (away 6 h+)
@@ -997,6 +1002,7 @@ export class CareGame {
   update(dt, events) {
     const a = this.app, S = this.S;
     this.t += dt;
+    events = this.resetInput(events);
     events = this.badge.input(events);
     for (const e of events) {
       if (e.t === 'hover') { this.look = { x: e.x, y: e.y, t: 40 }; continue; }
@@ -1575,6 +1581,7 @@ export class CareGame {
     if (this.ev && this.ev.k === 'unlock') this.drawUnlock(ctx);
     if (this.zoom) this.drawZoom(ctx);
     this.badge.draw(ctx);
+    this.drawReset(ctx);
   }
   drawTop(ctx) {
     const t = this.t, S = this.S;
@@ -1750,5 +1757,62 @@ export class CareGame {
     });
     if (C.sel < 0 && ((t / 30) | 0) % 2) { const r = C.rects[((t / 60) | 0) % C.rects.length]; drawStar(ctx, r.x + r.w, r.y, 0.6); }
   }
+
+  // ---------- parent reset (button right of HOME, two-step confirm) ----------
+  resetRect() { const h = this.app.chrome.home; return { x: h.x + h.w + 6, y: h.y, w: 26, h: 26 }; }
+  resetDlg() {
+    const W = this.app.W, H = this.app.H, pw = Math.min(W - 20, 200), ph = 116;
+    const x = Math.round((W - pw) / 2), y = Math.round((H - ph) / 2), b = 40;
+    return { x, y, w: pw, h: ph, no: { x: x + 24, y: y + ph - b - 12, w: b, h: b }, yes: { x: x + pw - 24 - b, y: y + ph - b - 12, w: b, h: b } };
+  }
+  resetInput(events) {
+    const inR = (r, e, p = 0) => e.x >= r.x - p && e.x <= r.x + r.w + p && e.y >= r.y - p && e.y <= r.y + r.h + p;
+    const out = [];
+    for (const e of events) {
+      if (this.confirmReset) {
+        if (e.t === 'down') this.rsDown = e;
+        if (e.t === 'up' && this.rsDown) {
+          const d = this.resetDlg();
+          if (inR(d.yes, e, 6) && inR(d.yes, this.rsDown, 6)) { this.doReset(); return []; }
+          if (inR(d.no, e, 6) || !inR(d, e)) { this.confirmReset = false; this.app.sfx('tap'); }
+          this.rsDown = null;
+        }
+        continue; // modal: swallow everything
+      }
+      if (e.t === 'down' && inR(this.resetRect(), e, 2)) { this.rsPress = e.id ?? 'x'; continue; }
+      if ((e.t === 'up' || e.t === 'cancel') && this.rsPress !== undefined && this.rsPress !== null && (e.id ?? 'x') === this.rsPress) {
+        this.rsPress = null;
+        if (e.t === 'up' && inR(this.resetRect(), e, 8)) { this.confirmReset = true; this.rsDown = null; this.app.sfx('tap'); }
+        continue;
+      }
+      if (e.t === 'move' && this.rsPress != null && (e.id ?? 'x') === this.rsPress) continue;
+      out.push(e);
+    }
+    return this.confirmReset ? [] : out;
+  }
+  doReset() {
+    const a = this.app;
+    saveProgress(a, 'care2', null); saveProgress(a, 'care', null);
+    this.confirmReset = false; this.noSave = true;
+    a.sfx('pop');
+    a.go('care');
+  }
+  drawReset(ctx) {
+    const r = this.resetRect();
+    drawIconButton(ctx, r.x, r.y, r.w, 'replay', { press: this.rsPress != null ? 1 : 0 });
+    if (!this.confirmReset) return;
+    const d = this.resetDlg(), W = this.app.W, H = this.app.H;
+    ctx.fillStyle = 'rgba(40,30,50,0.55)'; ctx.fillRect(0, 0, W, H);
+    drawPanel(ctx, d.x, d.y, d.w, d.h, { color: '#fff8f0' });
+    drawText(ctx, '重新開始？', d.x + d.w / 2, d.y + 14, { align: 'center', color: '#5c3b2e', scale: 2 });
+    drawText(ctx, '蛋和寵物都會消失', d.x + d.w / 2, d.y + 46, { align: 'center', color: '#8a6a5a' });
+    drawIconButton(ctx, d.no.x, d.no.y, d.no.w, 'home', { color: '#ffd6e0' });
+    // draw an X over the "no" button face
+    ctx.fillStyle = '#ffd6e0'; ctx.fillRect(d.no.x + 6, d.no.y + 6, d.no.w - 12, d.no.h - 14);
+    ctx.fillStyle = '#c2255c';
+    for (let i = 0; i < 18; i++) { const o = i - 9; ctx.fillRect(d.no.x + 20 + o - 1, d.no.y + 17 + o - 1, 3, 3); ctx.fillRect(d.no.x + 20 + o - 1, d.no.y + 17 - o - 1, 3, 3); }
+    drawIconButton(ctx, d.yes.x, d.yes.y, d.yes.w, 'check', { color: '#b2f2bb' });
+  }
+
 }
 void shade; void mix;
