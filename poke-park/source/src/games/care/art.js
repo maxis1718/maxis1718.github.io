@@ -8,7 +8,7 @@ const INK = PAL.ink;
 function mk(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, w | 0); c.height = Math.max(1, h | 0); return c; }
 
 // ---------- pixel maps ('.' = empty; letters -> palette) ----------
-const MAPS = {
+export const MAPS = {
   strawberry: { p: { g: '#51cf66', G: '#2f9e44', r: '#ff6b6b', R: '#e03131', y: '#fff3bf', w: '#ffffff' }, rows: [
     '...g.G.g...',
     '....GGG....',
@@ -242,7 +242,9 @@ export const FOODS = [
   { kind: 'apple', col: '#ff6b6b' },
   { kind: 'oran', col: '#4dabf7' },
   { kind: 'peach', col: '#f783ac' },
-  { kind: 'lemon', col: '#ffe066', sour: 1 },
+  { kind: 'lemon', col: '#ffe066' },
+  { kind: 'banana', col: '#ffe066' },
+  { kind: 'milk', col: '#ffffff' },
 ];
 export const ACCS = [
   { kind: 'hat', slot: 'head', fit: 0.52 },
@@ -252,6 +254,7 @@ export const ACCS = [
   { kind: 'glasses', slot: 'face' },
   { kind: 'shades', slot: 'face' },
   { kind: 'scarf', slot: 'neck' },
+  { kind: 'nightcap', slot: 'head', fit: 0.6 },
 ];
 
 // ---------- procedural accessories ----------
@@ -304,6 +307,7 @@ export function drawModeIcon(ctx, mode, cx, cy, size, t = 0) {
   else if (mode === 'bath') drawMap(ctx, 'bubbleicon', cx, cy, size);
   else if (mode === 'dress') drawMap(ctx, 'bow', cx, cy, size);
   else if (mode === 'sleep') drawMap(ctx, 'moon', cx, cy, size * 0.9);
+  else if (mode === 'play') drawMap(ctx, 'ball', cx, cy, size * 0.85);
 }
 
 // ---------- lamp ----------
@@ -378,7 +382,7 @@ export function roomBg(W, H, floorY, night) {
   return c;
 }
 /** Window with sky / night sky, drawn live (stars twinkle). */
-export function drawWindow(ctx, x, y, w, h, night, t) {
+export function drawWindow(ctx, x, y, w, h, night, t, closed = 0) {
   x = R(x); y = R(y); w = R(w); h = R(h);
   roundRect(ctx, x - 3, y - 3, w + 6, h + 6, 4, INK);
   roundRect(ctx, x - 2, y - 2, w + 4, h + 4, 3, night ? '#d0bfff' : '#ffffff');
@@ -397,12 +401,13 @@ export function drawWindow(ctx, x, y, w, h, night, t) {
   }
   ctx.fillStyle = INK; ctx.fillRect(x + (w >> 1), y, 1, h); ctx.fillRect(x, y + (h >> 1), w, 1);
   // curtains
-  const cw = Math.max(4, R(w * 0.18)), cc = night ? '#9775fa' : '#ff8fab', cd = night ? '#7950f2' : '#f06595';
+  const cw = Math.max(4, R(w * 0.18 + (w * 0.5 + 2 - w * 0.18) * closed)), cc = night ? '#9775fa' : '#ff8fab', cd = night ? '#7950f2' : '#f06595';
   for (const side of [0, 1]) {
     const cx0 = side ? x + w + 2 - cw : x - 2;
     ctx.fillStyle = INK; ctx.fillRect(cx0 - 1, y - 4, cw + 2, h + 7);
     ctx.fillStyle = cc; ctx.fillRect(cx0, y - 3, cw, h + 5);
     ctx.fillStyle = cd; for (let i = 1; i < cw; i += 3) ctx.fillRect(cx0 + i, y - 3, 1, h + 5);
+    if (closed > 0.5) { ctx.fillStyle = '#ffe066'; ctx.fillRect(side ? cx0 + 1 : cx0 + cw - 3, y + (h >> 1) - 2, 2, 5); }
   }
   ctx.fillStyle = INK; ctx.fillRect(x - 6, y - 6, w + 12, 3); ctx.fillStyle = '#c08a52'; ctx.fillRect(x - 5, y - 5, w + 10, 1);
 }

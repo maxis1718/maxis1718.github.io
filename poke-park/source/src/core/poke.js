@@ -322,6 +322,9 @@ export const ROSTER = [
   { id: 1008, name: '密勒頓', color: 'blue', group: 'raidon' },
   { id: 1017, name: '厄鬼椪', color: 'green' },
   { id: 1024, name: '太樂巴戈斯', color: 'blue' },
+  { id: 394, name: "波皇子", color: "blue", group: "piplup" },
+  { id: 92, name: "鬼斯", color: "purple", group: "gastly" },
+  { id: 93, name: "鬼斯通", color: "purple", group: "gastly" },
 ];
 export const BY_ID = Object.fromEntries(ROSTER.map((p) => [p.id, p]));
 // The order of the very first rounds (her favourites).

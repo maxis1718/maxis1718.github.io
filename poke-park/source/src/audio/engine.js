@@ -961,6 +961,41 @@ const SFX = {
     }
     return end;
   },
+  // ---- pet raising (好朋友) additions
+  crack(E, t, o, R) {
+    // eggshell crack: dry click + tiny crumble
+    E.pm = 0.9 + 0.2 * R();
+    noise(E, { t, dur: 0.015, vol: 0.2, rate: 0.9, ft: 'bandpass', ff: 3200 + 800 * R(), fq: 2, a: 0.001, d: 0.03, s: 0.1, r: 0.03 });
+    tone(E, { t, f: 900, fp: [[0.03, 500]], dur: 0.02, wave: 'sin', vol: 0.12, a: 0.002, d: 0.04, s: 0.1, r: 0.03 });
+    let end = t;
+    for (let i = 0; i < 3; i++) end = noise(E, { t: t + 0.05 + i * 0.04 + R() * 0.02, dur: 0.01, vol: 0.06, rate: 0.8, ft: 'bandpass', ff: 2400 + 1200 * R(), fq: 2, a: 0.001, d: 0.02, s: 0.1, r: 0.02 });
+    return end;
+  },
+  hatch(E, t, o, R) {
+    // shell bursts open: pop + sparkly rising run + happy toy-piano chord
+    dipBgm(E, t, 2.6);
+    noise(E, { t, dur: 0.05, vol: 0.16, rate: 0.6, ft: 'lowpass', ff: 3000, ffp: [[0.2, 500]], a: 0.002, d: 0.12, s: 0.1, r: 0.1 });
+    tone(E, { t, f: 300, fp: [[0.06, 900]], dur: 0.05, wave: 'sin', vol: 0.28, a: 0.003, d: 0.08, s: 0.2, r: 0.06 });
+    const run = ['C5', 'E5', 'G5', 'C6', 'E6', 'G6', 'C7'];
+    run.forEach((n, i) => inst(E, 'mbox', { t: t + 0.12 + i * 0.06, f: nf(n), dur: 0.08, vol: 0.12, send: 0.5 }));
+    const tc = t + 0.12 + run.length * 0.06 + 0.05;
+    ['C5', 'E5', 'G5', 'C6'].forEach((n) => inst(E, 'tpno', { t: tc, f: nf(n), dur: 0.7, vol: 0.12, send: 0.4 }));
+    return inst(E, 'mbox', { t: tc, f: nf('E6'), dur: 0.9, vol: 0.12, send: 0.6 });
+  },
+  evolve(E, t, o, R) {
+    // evolution: a long shimmering rise that speeds up (matches the flashing silhouette), ~2.6 s
+    dipBgm(E, t, 3.6);
+    let end = t, tt = t;
+    const sc = ['C4', 'D4', 'E4', 'G4', 'A4', 'C5', 'D5', 'E5', 'G5', 'A5', 'C6', 'D6', 'E6', 'G6', 'A6', 'C7'];
+    for (let i = 0; i < 26; i++) {
+      const n = sc[Math.min(sc.length - 1, (i * 0.6) | 0)], gap = Math.max(0.05, 0.16 - i * 0.0045);
+      end = inst(E, 'mbox', { t: tt, f: nf(n), dur: 0.08, vol: 0.06 + i * 0.003, send: 0.55 });
+      if (i % 2 === 0) tone(E, { t: tt, f: nf(n) * 2, dur: 0.03, wave: 'sin', vol: 0.02, a: 0.003, d: 0.08, s: 0.1, r: 0.08, send: 0.6 });
+      tt += gap;
+    }
+    tone(E, { t, f: nf('C3'), fp: [[tt - t, nf('C4')]], dur: tt - t, wave: 'warm', vol: 0.05, a: 0.6, d: 0.3, s: 0.8, r: 0.3, send: 0.4 });
+    return end;
+  },
   chime(E, t, o, R) {
     // single music-box note (o.note = scale step for lullabies), or a soft rising sparkle when no note is given
     E.pm = 1;
