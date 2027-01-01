@@ -925,6 +925,34 @@ const SFX = {
     return tone(E, { t: t + 0.035, f: f * 3.2, dur: 0.01, wave: 'sin', vol: 0.04, a: 0.002, d: 0.05, s: 0.05, r: 0.05, send: 0.4 });
   },
 
+  // ---- 畫動物 additions: one cute little call per animal (o.v), all soft
+  critter(E, t, o, R) {
+    const v = o.v || 'squeak';
+    const chirp = (tt, f0, f1, dur, wave = 'flu', vol = 0.14, vib) => tone(E, { t: tt, f: f0, fp: [[dur, f1]], dur, wave, vol, a: 0.01, d: 0.08, s: 0.6, r: 0.06, vib });
+    switch (v) {
+      case 'roar': // tiny cub "rawr": warm buzzy slide down
+        tone(E, { t, f: 260, fp: [[0.08, 330], [0.38, 170]], dur: 0.36, wave: 'warm', vol: 0.2, a: 0.02, d: 0.2, s: 0.6, r: 0.1, vib: [24, 60, 0.02] });
+        return noise(E, { t, dur: 0.3, vol: 0.05, rate: 0.4, ft: 'bandpass', ff: 700, fq: 1.2, a: 0.03, d: 0.2, s: 0.5, r: 0.1 });
+      case 'trumpet': return tone(E, { t, f: 440, fp: [[0.1, 700], [0.45, 620]], dur: 0.45, wave: 'tri', vol: 0.16, a: 0.03, d: 0.2, s: 0.7, r: 0.12, vib: [9, 40, 0.1] });
+      case 'hum': return chirp(t, nf('E4'), nf('G4'), 0.4, 'flu', 0.14, [5, 20, 0.1]);
+      case 'neigh': { let e = t; for (let i = 0; i < 4; i++) e = chirp(t + i * 0.07, 700 - i * 60, 640 - i * 60, 0.06, 'tri', 0.12); return e; }
+      case 'snort': noise(E, { t, dur: 0.12, vol: 0.12, rate: 0.5, ft: 'lowpass', ff: 900, a: 0.01, d: 0.1, s: 0.4, r: 0.06 }); return chirp(t + 0.12, 220, 160, 0.12, 'warm', 0.14);
+      case 'blub': { let e = t; for (let i = 0; i < 3; i++) e = tone(E, { t: t + i * 0.09, f: 300 + i * 90, fp: [[0.05, 700 + i * 140]], dur: 0.04, wave: 'sin', vol: 0.18, a: 0.003, d: 0.05, s: 0.2, r: 0.04 }); return e; }
+      case 'whale': return tone(E, { t, f: 300, fp: [[0.35, 520], [0.9, 380]], dur: 0.9, wave: 'flu', vol: 0.13, a: 0.1, d: 0.3, s: 0.8, r: 0.3, vib: [4, 25, 0.2], send: 0.5 });
+      case 'click': { let e = t; for (let i = 0; i < 5; i++) e = chirp(t + i * 0.05, 1400 + i * 120, 1700 + i * 120, 0.03, 'sin', 0.1); return e; }
+      case 'tweet': { let e = t; for (let i = 0; i < 2; i++) e = chirp(t + i * 0.13, nf('E6'), nf('B6'), 0.08, 'sin', 0.12); return e; }
+      case 'flutter': { let e = t; ['C6', 'E6', 'G6', 'C7'].forEach((n, i) => { e = inst(E, 'mbox', { t: t + i * 0.05, f: nf(n) / 2, dur: 0.05, vol: 0.1, send: 0.5 }); }); return e; }
+      case 'hoot': chirp(t, nf('A4'), nf('G4'), 0.18, 'flu', 0.15); return chirp(t + 0.26, nf('G4'), nf('E4'), 0.28, 'flu', 0.15);
+      case 'buzz': return tone(E, { t, f: 220, fp: [[0.2, 260], [0.4, 200]], dur: 0.4, wave: 'tri', vol: 0.09, a: 0.02, d: 0.1, s: 0.8, r: 0.08, vib: [40, 80, 0] });
+      case 'squawk': chirp(t, 900, 1300, 0.08, 'tri', 0.12); return chirp(t + 0.1, 1100, 800, 0.12, 'tri', 0.12);
+      case 'screech': return chirp(t, 1500, 1100, 0.3, 'flu', 0.11, [12, 40, 0.05]);
+      case 'yawn': return SFX.yawn(E, t, o, R);
+      case 'ooh': { let e = t; for (let i = 0; i < 3; i++) e = chirp(t + i * 0.12, nf('C5') * (1 + i * 0.12), nf('G5') * (1 + i * 0.12), 0.1, 'flu', 0.14); return e; }
+      case 'ribbit': chirp(t, 180, 240, 0.08, 'warm', 0.18, [30, 80, 0]); return chirp(t + 0.13, 200, 280, 0.1, 'warm', 0.18, [30, 80, 0]);
+      case 'yip': chirp(t, 800, 1200, 0.06, 'tri', 0.13); return chirp(t + 0.1, 850, 1250, 0.06, 'tri', 0.13);
+      default: return chirp(t, nf('C6'), nf('G6'), 0.07, 'sin', 0.13);
+    }
+  },
   // ---- care game (照顧) additions
   munch(E, t, o, R) {
     // soft "nom": muffled low thump + tiny crunchy crackle

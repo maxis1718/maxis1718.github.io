@@ -6,6 +6,8 @@ import { drawText, measure } from './ui/text.js';
 import { prepare, pixelSprite } from './core/poke.js';
 import { FX } from './ui/fx.js';
 import { drawCareTile } from './games/care/art.js';
+import { drawZooTile } from './games/zoo/tile.js';
+import { drawShapesTile } from './games/shapes/art.js';
 
 // Tiles shown in the park (order = grid order). Append new games here; the grid adapts to the count.
 // Not listed (code kept, playtest): 小小麻將 { key: 'mahjong', color: 'lemon' }, 螞蟻搬家 { key: 'ants', color: 'sand' }.
@@ -19,8 +21,10 @@ const TILES = [
   { key: 'seek', label: '找找看', color: 'cyan' },
   { key: 'birdie', label: '啾啾爆', color: 'blush' },
   { key: 'care', label: '好朋友', color: 'lemon' },
+  { key: 'zoo', label: '畫動物', color: 'meadow' },
+  { key: 'shapes', label: '七巧板', color: 'lavender' },
 ];
-const TILE_COL = { sky2: '#d3f9d8', cyan: '#d0f4f7', sand: '#f4e4c8', blush: '#ffe0d6' };
+const TILE_COL = { meadow: '#d8f5a2', sky2: '#d3f9d8', cyan: '#d0f4f7', sand: '#f4e4c8', blush: '#ffe0d6' };
 const TITLE = '遊樂園';
 const TITLE_COLS = ['#ff6b6b', '#fcc419', '#4dabf7'];
 const FRIENDS = [393, 702, 235, 133, 39, 54];
@@ -361,6 +365,10 @@ export class Hub {
       this.drawSeek(ctx, r, T, t, col);
     } else if (key === 'puzzle') {
       this.drawPuzzle(ctx, r, T, t, col);
+    } else if (key === 'zoo') {
+      drawZooTile(ctx, r, t, col);
+    } else if (key === 'shapes') {
+      drawShapesTile(ctx, r, t);
     } else if (key === 'care') {
       drawCareTile(ctx, r, t, col);
     } else if (key === 'bubbles') {
