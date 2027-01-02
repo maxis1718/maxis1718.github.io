@@ -83,7 +83,7 @@ export class Stage {
   }
   shade(g, b) {
     if (this.S.noGround) { const s = this.screen(b.x, b.d, b.y), w = ((b.size * this.U) / b.d) * 1.8; g.drawImage(this.air.halo, s.x - w / 2, s.y - w / 2, w, w); return; } // a soft light instead of a shadow
-    const s = this.screen(b.x, b.d), px = (b.size * U0(this)) / b.d, lift = b.floor ? (b.jump > 0 ? 0.6 : 1) : clamp(1 - b.y / 0.9, 0.12, 0.7), w = px * (b.floor ? 0.95 : 1.1); g.globalAlpha = lift; g.drawImage(this.shadow, s.x - w / 2, s.y - w * 0.12, w, w * 0.24); g.globalAlpha = 1; }
+    const s = this.screen(b.x, b.d, b.road ? b.y : 0), px = (b.size * U0(this)) / b.d, lift = b.floor ? (b.jump > 0 ? 0.6 : 1) : clamp(1 - b.y / 0.9, 0.12, 0.7), w = px * (b.floor ? 0.95 : 1.1); g.globalAlpha = lift; if (b.slope) { const a = b.slope * b.dir, c = Math.cos(a), n = Math.sin(a); g.setTransform(c, n, -n, c, s.x, s.y); g.drawImage(this.shadow, -w / 2, -w * 0.07, w, w * 0.14); g.setTransform(1, 0, 0, 1, 0, 0); } else if (b.road && b.y > 0) g.drawImage(this.shadow, s.x - w / 2, s.y - w * 0.06, w, w * 0.1); else g.drawImage(this.shadow, s.x - w / 2, s.y - w * 0.12, w, w * 0.24); g.globalAlpha = 1; }
   prop(g, o) {
     if (o.draw) { o.draw(g, this, o); return; }
     const s = this.screen(o.x, o.d), h = (o.h * this.U) / o.d, k = h / o.img.height, w = o.img.width * k, t = this.t; if (s.x + w * 0.6 < 0 || s.x - w * 0.6 > this.w) return;

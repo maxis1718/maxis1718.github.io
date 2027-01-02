@@ -4,6 +4,7 @@ import { getRig, decodeDrawing, finalPaints, cellPaint, drawRig, K_PAGE } from '
 import { bakePart } from '../../../../poke-park/source/src/games/zoo/shapes.js';
 import { pose } from '../../../../poke-park/source/src/games/zoo/motion.js';
 import { mk, lin, grain, clamp, lerp, TAU } from './paint.js';
+import { start, drive } from './traffic.js';
 import { GRASSLAND } from './grassland.js';
 import { VEHICLES } from './vehicles.js';
 
@@ -25,7 +26,7 @@ for (const k in VEHICLES) ANIMALS[k] ||= VEHICLES[k];
 for (const k in GRASSLAND) ANIMALS[k] ||= GRASSLAND[k];
 export { ANIMALS };
 export const FRIENDS = { sea: [...HABITATS.sea, 'jelly'], savanna: [...HABITATS.savanna, ...Object.keys(GRASSLAND), 'butterfly', 'parrot', 'owl', 'frog'], city: Object.keys(VEHICLES).filter((k) => VEHICLES[k].hab === 'city'), space: Object.keys(VEHICLES).filter((k) => VEHICLES[k].hab === 'space') };
-export const NAMES = { lion: '獅子', elephant: '大象', giraffe: '長頸鹿', zebra: '斑馬', rabbit: '兔子', rhino: '犀牛', fish: '小魚', whale: '鯨魚', octopus: '章魚', turtle: '海龜', dolphin: '海豚', kangaroo: '袋鼠', hippo: '河馬', croc: '鱷魚', ostrich: '鴕鳥', flamingo: '紅鶴', peacock: '孔雀', snake: '小蛇', hedgehog: '刺蝟', camel: '駱駝', butterfly: '蝴蝶', parrot: '鸚鵡', owl: '貓頭鷹', frog: '青蛙', crab: '螃蟹', jelly: '水母', car: '汽車', truck: '卡車', digger: '挖土機', plane: '飛機', bus: '公車', firetruck: '消防車', police: '警車', ambulance: '救護車', dumper: '翻斗車', mixer: '水泥車', train: '火車', jumbo: '大客機', biplane: '雙翼機', heli: '直升機', booster: '回收火箭', jetpack: '噴射太空人', rover: '月球車', lander: '登月小艇', scope: '太空望遠鏡', alien: '外星人', robot: '機器人', mothership: '飛碟母艦', startrain: '銀河列車', racer: '星際賽車', capsule: '返回艙', shootstar: '流星', planetpal: '小星球', rocket: '火箭', ufo: '飛碟', shuttle: '太空梭', station: '太空站', astro: '太空人', starship: '星際飛船' };
+export const NAMES = { lion: '獅子', elephant: '大象', giraffe: '長頸鹿', zebra: '斑馬', rabbit: '兔子', rhino: '犀牛', fish: '小魚', whale: '鯨魚', octopus: '章魚', turtle: '海龜', dolphin: '海豚', kangaroo: '袋鼠', hippo: '河馬', croc: '鱷魚', ostrich: '鴕鳥', flamingo: '紅鶴', peacock: '孔雀', snake: '小蛇', hedgehog: '刺蝟', camel: '駱駝', butterfly: '蝴蝶', parrot: '鸚鵡', owl: '貓頭鷹', frog: '青蛙', crab: '螃蟹', jelly: '水母', scooter: '速克達', motorbike: '摩托車', car: '汽車', truck: '卡車', digger: '挖土機', plane: '飛機', bus: '公車', firetruck: '消防車', police: '警車', ambulance: '救護車', dumper: '翻斗車', mixer: '水泥車', train: '火車', jumbo: '大客機', biplane: '雙翼機', heli: '直升機', booster: '回收火箭', jetpack: '噴射太空人', rover: '月球車', lander: '登月小艇', scope: '太空望遠鏡', alien: '外星人', robot: '機器人', mothership: '飛碟母艦', startrain: '銀河列車', racer: '星際賽車', capsule: '返回艙', shootstar: '流星', planetpal: '小星球', rocket: '火箭', ufo: '飛碟', shuttle: '太空梭', station: '太空站', astro: '太空人', starship: '星際飛船' };
 const ADJ = ['愛笑', '貪睡', '愛跳舞', '肚子餓', '害羞', '愛唱歌', '超勇敢', '軟綿綿', '圓滾滾', '愛冒險', '好奇', '慢吞吞', '愛打滾', '亮晶晶', '笑咪咪'];
 const ADJ_CITY = ['愛兜風', '笑咪咪', '超勇敢', '愛唱歌', '亮晶晶', '愛冒險', '好奇', '慢吞吞', '愛幫忙', '圓滾滾', '力氣大', '跑得快', '愛按喇叭', '肚子餓'];
 const ADJ_SPACE = ['亮晶晶', '超勇敢', '愛冒險', '好奇', '愛旅行', '愛轉圈圈', '飛得快', '笑咪咪', '愛唱歌', '慢吞吞', '愛數星星', '圓滾滾', '貪睡', '肚子餓'];
@@ -81,35 +82,31 @@ export class Beast {
     // fields read by the shared pose()
     Object.assign(this, { t: rr(0, 500), g: 0, u: 1, vx: 0, vy: 0, rot: 0, jump: 0, sq: 0, happy: 0, spin: 0, loop: 0, greet: 0, moving: 0, state: 'go', ground: this.floor });
     this.turn = Math.random() < 0.5 ? 1 : -1; this.face = this.turn; this.wait = 0; this.blink = rr(60, 200); this.v = 0; this.trail = 0;
-    if (fresh) { const s = o.side === -1 || o.side === 1 ? o.side : Math.random() < 0.5 ? -1 : 1; this.d = mv === 'drive' && W.S.lanes ? this.take(s > 0 ? 2 : Math.random() < 0.5 ? 0 : 1) : rr(1.35, 2.1); this.x = s * (W.vis(this.d) + this.size * 0.7); this.y = this.floor ? 0 : this.freeY(this.d, 0.5); this.goal(rr(-0.35, 0.35) * W.vis(1.7), mv === 'drive' ? this.d : rr(1.35, 2)); this.turn = this.face = -s; }
-    else { if (mv === 'drive' && W.S.lanes) this.take(); const p = this.openSpot(); this.x = p.x; this.d = p.d; this.y = p.y; this.next(); }
+    if (mv === 'drive' && W.S.traffic) { this.d = 1; start(this, fresh, o.side === -1 || o.side === 1 ? o.side : Math.random() < 0.5 ? -1 : 1); this.goal(this.tx, this.d); return; }
+    if (fresh) { const s = o.side === -1 || o.side === 1 ? o.side : Math.random() < 0.5 ? -1 : 1; this.d = rr(1.35, 2.1); this.x = s * (W.vis(this.d) + this.size * 0.7); this.y = this.floor ? 0 : this.freeY(this.d, 0.5); this.goal(rr(-0.35, 0.35) * W.vis(1.7), rr(1.35, 2)); this.turn = this.face = -s; }
+    else { const p = this.openSpot(); this.x = p.x; this.d = p.d; this.y = p.y; this.next(); }
   }
-  /** choose a traffic lane (the emptiest when none is named): 0, 1 run with the town, 2 comes the other way */
-  take(i) { const W = this.W, L = W.S.lanes, n = L.map((_, k) => W.beasts.filter((o) => o !== this && o.lane === k && !o.leaving).length + k * 0.3); this.lane = i ?? n.indexOf(Math.min(...n)); this.lock = this.lane === 2 ? -1 : 1; this.d = L[this.lane]; return this.d; }
-  freeY(d, k = Math.random()) { const W = this.W, top = W.topY(d) - this.size * 0.75, lo = this.size * 0.55 + (AIR[this.mv] && !W.S.noGround ? 0.45 * top : 0); return lo + Math.max(0, top - lo) * clamp(k, 0.04, 0.96); }
+  /** in town planes keep to the sky: never lower on the screen than this, whatever the distance (cars on the flyover stay below) */
+  floorY(d) { const W = this.W; return AIR[this.mv] && W.S.sky0 ? ((W.groundY(d) - W.h * W.S.sky0) * d) / W.U + this.size * 0.5 : this.size * 0.5; }
+  freeY(d, k = Math.random()) { const W = this.W, top = W.topY(d) - this.size * 0.75, lo = W.S.sky0 && AIR[this.mv] ? this.floorY(d) : this.size * 0.55 + (AIR[this.mv] && !W.S.noGround ? 0.45 * top : 0); return lo + Math.max(0, top - lo) * clamp(k, 0.04, 0.96); }
   /** of several random places take the one farthest (on screen) from everybody else's place and plan */
   openSpot() {
     const W = this.W; let best = null, bs = -1;
     // keep about half of the friends close enough to enjoy from the sofa
     let near = 0, all = 0; for (const o of W.beasts) if (o !== this && !o.leaving) { all++; if ((o.td ?? o.d) < 2.15) near++; }
-    const u = Math.random(), L = W.S.lanes, drive = L && this.mv === 'drive', band = near < all * (drive ? 0.42 : 0.55) || u < (drive ? 0.1 : 0.25) ? 0 : u < (drive ? 0.55 : 0.72) ? 1 : 2, [d0, d1] = [[1.25, 2.1], [2.1, 3.2], [3.2, W.far]][band];
+    const u = Math.random(), band = near < all * 0.55 || u < 0.25 ? 0 : u < 0.72 ? 1 : 2, [d0, d1] = [[1.25, 2.1], [2.1, 3.2], [3.2, W.far]][band];
     for (let i = 0; i < 16; i++) {
-      const d = drive ? this.d : Math.min(W.far, rr(d0, d1)), x = rr(-0.84, 0.84) * W.vis(d), y = this.floor ? 0 : this.freeY(d), a = W.screen(x, d, y);
+      const d = Math.min(W.far, rr(d0, d1)), x = rr(-0.84, 0.84) * W.vis(d), y = this.floor ? 0 : this.freeY(d), a = W.screen(x, d, y);
       let s = 1e9; for (const o of W.beasts) { if (o === this || o.leaving) continue; for (const q of [W.screen(o.x, o.d, o.y), W.screen(o.tx ?? o.x, o.td ?? o.d, o.ty ?? o.y)]) s = Math.min(s, Math.hypot(a.x - q.x, a.y - q.y) / ((this.size / d + o.size / o.d) * W.U)); }
       if (s > bs) { bs = s; best = { x, d, y }; }
     }
     return best;
   }
   goal(x, d, y, next) { this.tx = x; this.td = d; this.ty = this.floor ? 0 : y ?? this.freeY(d); this.then = next || null; this.life = 2400; }
-  /** in traffic: drift forward and back in the lane, drop off an edge now and then and come back; oncoming cars pass through */
-  drive() {
-    const W = this.W, out = () => W.vis(this.d) + this.size * 0.75, back = (s) => { this.wait = rr(20, 110); this.take(); const q = this.lock < 0 ? 1 : s; this.x = q * out(); this.goal(this.lock < 0 ? rr(-0.2, 0.6) * W.vis(this.d) : this.openSpot().x, this.d); };
-    if (this.lock < 0) this.goal(-out(), this.d, 0, () => back(1)); else if (Math.random() < 0.16) { const s = Math.random() < 0.6 ? 1 : -1; this.goal(s * out(), this.d, 0, () => back(-s)); } else this.goal(this.openSpot().x, this.d);
-  }
   next() {
+    if (this.road) return; // traffic.js steers cars
     const W = this.W, k = Math.random();
     if (this.then) { const f = this.then; this.then = null; f(); return; }
-    if (this.lock) { this.drive(); return; }
     if (k < 0.13) { // wander off past the edge, then come back from there
       const d = Math.min(W.far, rr(1.5, 4.2)), s = this.x > 0 ? 1 : -1, out = W.vis(d) + this.size * rr(0.55, 1); this.goal(s * out, d, undefined, () => { this.wait = rr(30, 120); const p = this.openSpot(); this.goal(p.x, p.d, p.y); }); return;
     }
@@ -120,11 +117,12 @@ export class Beast {
     if ((this.key === 'plane' || this.key === 'biplane') && Math.random() < 0.4) this.loop = 1;
     const p = this.openSpot(); this.goal(p.x, p.d, p.y);
   }
-  leave() { if (this.leaving) return; this.leaving = 1; this.wait = 0; const d = this.lock ? this.d : Math.min(this.W.far, clamp(this.d, 1.4, 3.2)), s = this.lock || (this.x >= 0 ? 1 : -1); this.goal(s * (this.W.vis(d) + this.size * 1.4), d, this.y); }
+  leave() { if (this.leaving) return; this.leaving = 1; this.wait = 0; if (this.road) return; const d = Math.min(this.W.far, clamp(this.d, 1.4, 3.2)), s = this.x >= 0 ? 1 : -1; this.goal(s * (this.W.vis(d) + this.size * 1.4), d, this.y); }
   poke() { this.happy = 50; if (!this.floor) this.spin = 1; this.wait = 0; }
   update(dt) {
     const W = this.W, mv = this.mv; this.t += dt; this.happy = Math.max(0, this.happy - dt); if (this.spin > 0) this.spin = Math.max(0, this.spin - dt / 45); this.sq *= Math.pow(0.85, dt);
     this.blink -= dt; if (this.blink < -8) this.blink = rr(90, 300);
+    if (this.road) { drive(this, dt); return; }
     const pace = { swim: 0.0044, jet: 0.0027, walk: 0.0034, hop: 0.0046, crawl: 0.0024, drive: 0.0056, glide: 0.0062, fly: 0.0052, flutter: 0.0036 }[mv] * W.fit * (this.leaving ? 0.8 : 1);
     let dx = this.tx - this.x, dd = (this.td - this.d) * 0.55, dy = this.ty - this.y; const L = Math.hypot(dx, dd, dy); this.life -= dt;
     let want = 0;
@@ -135,12 +133,13 @@ export class Beast {
     if (this.loop > 0) this.loop = Math.max(0, this.loop - dt / 110);
     if (mv === 'hop') { if (this.jump > 0) { this.jump -= dt / 28; if (this.jump <= 0) { this.jump = 0; this.sq = 1; this.rest = rr(6, 26); } } else if (want && (this.rest = (this.rest || 0) - dt) <= 0) { this.jump = 1; this.sq = -0.6; } want = this.jump > 0 ? 1.7 : 0; }
     this.v += (want - this.v) * (mv === 'hop' ? 0.5 : 0.045) * dt;
-    const sp = (pace * this.v * dt) / Math.max(L, 1e-4); this.roll += this.lock ? Math.max(0.2 * W.pan * this.d, W.pan * this.d + dx * sp * this.lock) * dt / (this.size * 0.11) : (pace * this.v * dt) / (this.size * 0.11); this.x += dx * sp; this.d += (dd / 0.55) * sp; this.y += dy * sp;
+    const sp = (pace * this.v * dt) / Math.max(L, 1e-4); this.roll += (pace * this.v * dt) / (this.size * 0.11); this.x += dx * sp; this.d += (dd / 0.55) * sp; this.y += dy * sp;
     // keep a little room from the others
-    if (!this.leaving) for (const o of W.beasts) { if (o === this || o.leaving || Math.abs(o.d - this.d) > (this.lock ? 0.1 : 0.9)) continue; const ax = this.x - o.x, ay = this.floor ? 0 : this.y - o.y, q = Math.hypot(ax, ay) || 0.01, near = (this.size + o.size) * 0.62; if (q < near) { const f = (1 - q / near) * (mv === 'drive' ? 0.014 : 0.0026) * dt; this.x += (ax / q) * f || f; if (mv === 'drive') continue; if (!this.floor) this.y = Math.max(this.size * 0.5, this.y + (ay / q) * f); this.d = clamp(this.d + (this.d >= o.d ? 1 : -1) * f, 1.1, W.far + 0.3); } }
+    if (!this.leaving) for (const o of W.beasts) { if (o === this || o.leaving || o.road || Math.abs(o.d - this.d) > 0.9) continue; const ax = this.x - o.x, ay = this.floor ? 0 : this.y - o.y, q = Math.hypot(ax, ay) || 0.01, near = (this.size + o.size) * 0.62; if (q < near) { const f = (1 - q / near) * (mv === 'drive' ? 0.014 : 0.0026) * dt; this.x += (ax / q) * f || f; if (mv === 'drive') continue; if (!this.floor) this.y = Math.max(this.size * 0.5, this.y + (ay / q) * f); this.d = clamp(this.d + (this.d >= o.d ? 1 : -1) * f, 1.1, W.far + 0.3); } }
+    if (!this.floor && W.S.sky0) this.y = Math.max(this.y, this.floorY(this.d));
     this.moving = this.v > 0.12 ? 1 : 0;
     const side = dx / Math.max(L, 1e-4); if (!this.def.front && Math.abs(side) > 0.16 && want) this.face = side > 0 ? 1 : -1;
-    if (this.lock) this.face = this.lock; this.turn += (this.face - this.turn) * 0.075 * dt; if (Math.abs(this.turn) < 0.45) this.turn = 0.45 * (this.face || 1); // never a paper-thin sliver: jump through the edge-on part
+    this.turn += (this.face - this.turn) * 0.075 * dt; if (Math.abs(this.turn) < 0.45) this.turn = 0.45 * (this.face || 1); // never a paper-thin sliver: jump through the edge-on part
     this.away = lerp(this.away || 0, Math.min(1, Math.abs(dd) / Math.max(Math.hypot(dx, dd), 1e-4)) * this.moving, 0.03 * dt);
     this.g += dt * (mv === 'swim' ? 0.05 + 0.09 * this.v : mv === 'walk' ? 0.16 * this.v / this.def.size ** 0.5 : 0.11 * this.v);
     const tilt = this.floor ? 0 : clamp(-dy / Math.max(Math.hypot(dx, dy), 0.05), -1, 1) * 0.32 * this.v; this.rot += ((mv === 'jet' ? clamp(side, -1, 1) * 0.25 * this.v : tilt) - this.rot) * 0.03 * dt;
@@ -150,7 +149,7 @@ export class Beast {
     const k = px / (100 * K), { P, base } = pose(this, this.rig), b = this.rig.box;
     if (VEHICLES[this.key]) this.rig.parts.forEach((p, i) => { const q = P[i], t = this.t; switch (p.pd.role) { case 'wheel': q.rot = this.roll; break; case 'body': q.dy = this.mv === 'drive' ? Math.sin(t * 0.3) * 0.9 * (0.3 + this.v) : 0; break; case 'boom': q.rot = Math.sin(t * 0.03) * 0.16 - 0.06; break; case 'stick': q.rot = Math.sin(t * 0.03 + 1.1) * 0.24; break; case 'bucket': q.rot = Math.sin(t * 0.03 + 2.2) * 0.4; break; case 'flame': q.sx = 0.8 + 0.22 * Math.sin(t * 0.9) * Math.sin(t * 0.37) + 0.3 * this.v; break; case 'jet': q.sy = 0.8 + 0.22 * Math.sin(t * 0.9) * Math.sin(t * 0.37) + 0.3 * this.v; break; case 'dish': q.rot = Math.sin(t * 0.025) * 0.3; break; case 'prop': q.sy = Math.cos(t * 0.9); break; case 'rotor': { const k = Math.cos(t * 0.55); q.sx = (k < 0 ? -1 : 1) * (0.34 + 0.66 * Math.abs(k)); break; } case 'siren': q.sy = 1 + 0.16 * Math.sin(t * 0.25); break; case 'drum': q.rot = Math.sin(t * 0.04) * 0.05; break; case 'tray': q.rot = -Math.max(0, Math.sin(t * 0.011) - 0.35) * 0.62 - (this.happy > 0 ? 0.15 : 0); break; case 'smoke': q.dy = Math.sin(t * 0.06) * 3; q.sx = q.sy = 1 + 0.14 * Math.sin(t * 0.09); break; case 'ladder': q.rot = -Math.max(0, Math.sin(t * 0.012)) * 0.22 - (this.happy > 0 ? 0.2 : 0); } });
     const near = 1 - this.away * 0.24, sx = (this.def.front ? 1 : this.turn) * near, bob = this.floor ? 0 : Math.sin(this.t * 0.035) * px * 0.025;
-    const rot = (base.rot || 0) * (this.def.front ? 1 : Math.sign(this.turn)) || 1e-4, ax = b.x + b.w / 2, ay = this.floor ? Math.min(100 * K, b.y + b.h - 6) : b.y + b.h / 2;
+    const rot = ((base.rot || 0) + (this.slope || 0) * (this.road ? this.dir : 0)) * (this.def.front ? 1 : Math.sign(this.turn)) || 1e-4, ax = b.x + b.w / 2, ay = this.floor ? Math.min(100 * K, b.y + b.h - 6) : b.y + b.h / 2;
     g.imageSmoothingEnabled = true;
     drawRig(g, this.rig, this.canv, P, { x: 0, y: 0, rot, sy: base.sy, ax, ay, blink: this.blink < 0, m0: [sx * k, 0, 0, k, s.x, s.y + (base.dy || 0) * (px / 90) + bob] });
     this.at = { x: s.x, y: this.floor ? s.y - px * 0.4 : s.y, r: px * 0.55 };

@@ -1,10 +1,12 @@
-// A toy town seen from the side. It scrolls past for ever in layers: skyline, ribbon roads, harbour, fairground, shops, trees, the road.
-// Every layer is a long picture that joins up with itself; only wheels, sails, little cars and boats are drawn one by one.
+// A toy town in real depth, rolling past for ever. Near to far: front road, a flyover with ramps, a far road, shops, tall houses,
+// then the distance (fairground, harbour, ribbon roads, skyline) as long pictures. Everything slides by speed = camera / distance.
+// Cross streets run straight away from the screen and join the two ground roads. Cars: traffic.js.
 import { rng, mk, lin, rad, ell, blob, light, sprite, brush, rule, puff, ridge, mottle, lerp, TAU } from './paint.js';
 import { leaves, limb, bark, sky, drawSky } from './savanna.js';
 
 import { put as spr, mod, glow, balloon } from './decor.js';
-const INK = '84,70,96', MIST = '206,234,240', LANES = [1.3, 1.6, 2]; // two lanes with the travel direction, one oncoming behind them
+import { HIGH, wrap, PER, CROSS, UP, DN, RAMP, upAt, downAt, ease01 } from './traffic.js';
+const INK = '84,70,96', MIST = '206,234,240';
 const LIT = ['#ffe08a', '#ffd166', '#fff0b8'], DIM = ['#7cc4ee', '#5fb0e2', '#9ad6f5'];
 const wash = (g, x, y, w, h, col, r) => { g.fillStyle = col; g.fillRect(x, y, w, h); g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); for (let i = 0; i < 4; i++) puff(g, x + r() * w, y + r() * h, w * 0.4, h * 0.22, r.pick(['120,90,130', '255,252,236', '255,240,210']), 0.12, r, 3); g.restore(); };
 const frame = (g, x, y, w, h, t, r, a = 0.4) => { const k = `rgba(${INK},${a})`; rule(g, x, y, x + w, y, t, k, r); rule(g, x, y + h, x + w, y + h, t, k, r); rule(g, x, y, x, y + h, t, k, r); rule(g, x + w, y, x + w, y + h, t, k, r); };
@@ -105,64 +107,123 @@ const shop = (wall, top, k) => light(sprite(440, 400, (g, w, h) => { // k: what 
 const even = (p, n) => { const L = [0]; for (let i = 1; i < p.length; i++) L.push(L[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1])); const out = []; let j = 1; for (let i = 0; i <= n; i++) { const t = (L[L.length - 1] * i) / n; while (j < p.length - 1 && L[j] < t) j++; const k = (t - L[j - 1]) / (L[j] - L[j - 1] || 1); out.push([lerp(p[j - 1][0], p[j][0], k), lerp(p[j - 1][1], p[j][1], k)]); } return out; };
 
 function back(W, H, hz, r) { // only the sky stands still
-  const c = mk(W, H), g = c.getContext('2d'), m = Math.max(W, H), b = H * 0.66;
+  const c = mk(W, H), g = c.getContext('2d'), m = Math.max(W, H), b = H * 0.47;
   g.fillStyle = lin(g, 0, 0, 0, b, [[0, '#3f9fe8'], [0.45, '#8fd0f6'], [0.85, '#d3effa'], [1, `rgb(${MIST})`]]); g.fillRect(0, 0, W, H);
   for (let i = 0; i < 9; i++) puff(g, r() * W, b * r.r(0, 0.5), m * r.r(0.1, 0.24), m * r.r(0.03, 0.07), r.pick(['255,255,255', '60,150,226']), r.r(0.08, 0.16), r, 5);
   const sx = W * r.r(0.2, 0.8), sy = H * 0.12; g.fillStyle = rad(g, sx, sy, m * 0.3, [[0, 'rgba(255,250,200,.95)'], [0.14, 'rgba(255,244,170,.6)'], [0.4, 'rgba(255,244,190,.18)'], [1, 'rgba(255,244,190,0)']]); g.fillRect(0, 0, W, H);
   ridge(g, W, r, { base: b, amp: H * 0.2, n: 4, top: '112,176,214', mid: '150,204,224', haze: MIST, w0: 0.06, w1: 0.12 }); return c;
 }
-let T = null; // the laid-out town: layers and moving parts
+// ---------- flyover ----------
+const view = (P) => { const cam = P.t * P.pan, { w, hz, gh, U } = P; return { cam, H: P.deckH, sx: (X, d) => w / 2 + ((X - cam) * U) / d, sy: (d, y = 0) => hz + (gh - y * U) / d, rep: (step, off, d, f) => { const v = P.vis(d); for (let n = Math.floor((cam - v - off) / step) - 1, X; (X = n * step + off) < cam + v + step; n++) f(X, n); } }; };
+const poly = (g, col, p) => { g.fillStyle = col; g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.fill(); };
+const PASTEL = ['#ff9ac0', '#ffc37a', '#ffe27a', '#a6e38c', '#8fdcf0', '#a9b8ff', '#d3a9ff'];
+function pillar(g, x, y0, y1, w) { g.fillStyle = lin(g, x - w / 2, 0, x + w / 2, 0, [[0, '#ffffff'], [0.45, '#eceafc'], [1, '#b9b2e0']]); g.fillRect(x - w / 2, y0, w, y1 - y0); poly(g, '#dcd8f6', [[x - w * 1.5, y0], [x + w * 1.5, y0], [x + w / 2, y0 + w * 1.3], [x - w / 2, y0 + w * 1.3]]); ell(g, x, y1, w * 0.85, w * 0.24, '#b9b2e0'); }
+function deck(g, P) {
+  const { H, sx, sy, rep } = view(P), U = P.U, yb = sy(DECK[1], H), yf = sy(DECK[0], H), yu = sy(DECK[0], H - THICK);
+  rep(PER / 4, 0.85, 2.6, (X) => pillar(g, sx(X, 2.55), yf, sy(2.55), (U * 0.075) / 2.55));
+  g.fillStyle = '#fff8ea'; g.fillRect(0, yb - (U * 0.035) / 2.79, P.w, yf - yb + 4); g.fillStyle = lin(g, 0, yb, 0, yf, [[0, '#a9b0c6'], [1, '#8e96ac']]); g.fillRect(0, yb, P.w, yf - yb + 1);
+  rep(0.5, 0, 2.6, (X) => poly(g, LINE, [[sx(X, 2.52), sy(2.52, H)], [sx(X + 0.26, 2.52), sy(2.52, H)], [sx(X + 0.26, 2.545), sy(2.545, H)], [sx(X, 2.545), sy(2.545, H)]]));
+  rep(1, 0, DECK[0], (X, n) => { g.fillStyle = PASTEL[wrap(n, 7) | 0]; g.fillRect(sx(X, DECK[0]) - 0.5, yf, U / DECK[0] + 1, yu - yf); }); g.fillStyle = 'rgba(255,255,255,.75)'; g.fillRect(0, yf, P.w, (yu - yf) * 0.2); g.fillStyle = 'rgba(70,50,130,.28)'; g.fillRect(0, yu - (yu - yf) * 0.24, P.w, (yu - yf) * 0.24);
+  rep(0.25, 0.1, DECK[0], (X) => ell(g, sx(X, DECK[0]), yf + (yu - yf) * 0.5, (U * 0.011) / DECK[0], (U * 0.011) / DECK[0], '#fffbd0'));
+}
+/** a low white rail on posts between two places, following a height */
+function rail(g, V, U, d, a, b, yAt) { const n = Math.max(1, Math.round((b - a) / 0.14)), R = 0.032, k = U / d; g.strokeStyle = '#ffffff'; g.lineWidth = k * 0.011; g.beginPath(); for (let i = 0; i <= n; i++) { const X = a + ((b - a) * i) / n, y = V.sy(d, yAt(X)); g.moveTo(V.sx(X, d), y); g.lineTo(V.sx(X, d), y - R * k); } g.stroke(); g.strokeStyle = '#8fa0e8'; g.lineWidth = k * 0.019; g.lineCap = 'round'; g.beginPath(); for (let i = 0; i <= n; i++) { const X = a + ((b - a) * i) / n; g.lineTo(V.sx(X, d), V.sy(d, yAt(X) + R)); } g.stroke(); g.lineCap = 'butt'; }
+function rails(g, P) { const V = view(P), y = V.sy(DECK[0], V.H), q = (P.U * 0.012) / DECK[0]; V.rep(PER, 0, 2.3, (X) => { for (const [a, b] of [[X + UP + RAMP + 0.98, X + DN - 0.98], [X + DN + 0.02, X + PER + UP + RAMP - 0.02]]) { g.fillStyle = '#ffffff'; g.fillRect(V.sx(a, DECK[0]), y - q, V.sx(b, DECK[0]) - V.sx(a, DECK[0]), q * 1.5); } }); } // only a low kerb: the tyres are seen standing on the road
+function ramps(g, P) {
+  const V = view(P), { H, sx, sy } = V, U = P.U;
+  const one = (at, y, s) => { // s: which way is up; u runs along the ramp from foot (0) to where it has merged
+    const X = (u) => at + s * u, N = 26, E = RAMP + 0.95, fr = (u) => RD[0] + (DECK[0] - RD[0]) * ease01(u, RAMP, E), top = [], back = [], low = [];
+    for (let i = 0; i <= N; i++) { const u = (i / N) * E, d = fr(u), h = y(u); top.push([sx(X(u), d), sy(d, h)]); back.push([sx(X(u), RD[1]), sy(RD[1], h)]); low.push([sx(X(u), d), sy(d, u < RAMP * 0.62 ? 0 : Math.max(0, h - THICK))]); }
+    if (Math.min(top[0][0], top[N][0]) > P.w + 80 || Math.max(top[0][0], top[N][0]) < -80) return;
+    pillar(g, sx(X(RAMP * 0.96), 2.1), sy(2.1, y(RAMP * 0.96) - THICK), sy(2.1), (U * 0.07) / 2.1);
+    for (let i = 0; i < N; i++) { const u = (i / N) * E; poly(g, PASTEL[(i >> 2) % 7], [top[i], top[i + 1], low[i + 1], low[i]].map(([x, yy], j) => [x + (j === 1 || j === 2 ? s * 0.7 : 0), yy])); }
+    for (const u of [0.72, 0.98]) { const d = RD[0], x = sx(X(u), d), q = (U * 0.085) / d, hh = Math.max(q, (y(u - 0.09) * U * 0.62) / d), b = sy(d); g.fillStyle = 'rgba(80,60,140,.35)'; g.beginPath(); g.moveTo(x - q, b); g.lineTo(x - q, b - hh + q); g.arc(x, b - hh + q, q, Math.PI, 0); g.lineTo(x + q, b); g.fill(); } // little arches
+    g.beginPath(); top.forEach(([x, yy], i) => (i ? g.lineTo(x, yy) : g.moveTo(x, yy))); for (let i = N; i >= 0; i--) g.lineTo(...back[i]); g.fillStyle = '#9aa2b8'; g.fill();
+    g.strokeStyle = '#fff8ea'; g.lineWidth = (U * 0.022) / 2; g.beginPath(); top.forEach(([x, yy], i) => (i ? g.lineTo(x, yy) : g.moveTo(x, yy))); g.stroke(); g.lineWidth = (U * 0.014) / 2.2; g.beginPath(); back.slice(0, Math.round((N * RAMP) / E)).forEach(([x, yy], i) => (i ? g.lineTo(x, yy) : g.moveTo(x, yy))); g.stroke();
+    for (let u = 0.25; u < RAMP; u += 0.4) { const a = (k, d) => [sx(X(u + k), d), sy(d, y(u + k))]; poly(g, 'rgba(255,250,240,.9)', [a(0, 2.04), a(0.1, 2.11), a(0, 2.18), a(0.05, 2.18), a(0.15, 2.11), a(0.05, 2.04)].map((p) => p)); } };
+  V.rep(PER, UP, 2.3, (X) => one(X, (u) => upAt(u, H).y, 1)); V.rep(PER, DN + RAMP, 2.3, (X) => one(X, (u) => downAt(RAMP - u, H).y, -1));
+}
+function rampRails(g, P) { const V = view(P), { H } = V; V.rep(PER, 0, 2.3, (X) => { rail(g, V, P.U, RD[0], X + UP + 0.2, X + UP + RAMP, (q) => upAt(q - X - UP, H).y); rail(g, V, P.U, RD[0], X + DN, X + DN + RAMP - 0.2, (q) => downAt(q - X - DN, H).y); }); }
+
+let T = null; // the laid-out town
+const FRONT = [1.04, 1.86], FAR = [2.84, 3.46], STREET = 0.3, DECK = [2.27, 2.74], THICK = 0.065, RD = [1.95, 2.27]; // road edges by distance; half width of a cross street; flyover; ramp
+const ROAD = '#8e96ac', KERB = '#fbf0dc', LINE = '#fffaf0';
 export const city = {
-  hz: 0.469, gh: 0.632, side: 0.0011, fog: MIST, fogA: 0, far: 2.1, vig: ['40,70,140', 0.16], bgm: 'balls', enter: 'whoosh', lanes: LANES, back,
+  hz: 0.4, gh: 0.6, side: 0.0013, traffic: true, sky0: 0.36, fog: MIST, fogA: 0, far: 3, vig: ['40,70,140', 0.16], bgm: 'balls', enter: 'whoosh', back,
   build(seed, P) {
-    const r = rng(seed), n0 = (r() * 20) | 0, w = P.w, h = P.h, M = Math.min(h, w * 1.15), len = (k) => Math.min(4096, Math.ceil(w * k));
-    const S = { house: [house(r, n0), house(r, n0 + 1)], mid: [0, 1, 2, 3].map((i) => midrise(r, n0 + i)), tree: [tree(r), tree(r), tree(r)], shrub: [shrub(r), shrub(r)], lamp: lamp(r), sig: signal(r), cot: [['#ffe3ec', '#ff6f8f'], ['#e2f4ff', '#4f8ff0'], ['#fff3d0', '#ff9a3c'], ['#e8ffe8', '#2fb88a'], ['#f2e8ff', '#9a6cf0']].map((c) => cottage(...c)), shop: [['#fff0f6', '#ff6f9f'], ['#fff6dc', '#ff9a3c'], ['#ecf6ff', '#4f9cf0'], ['#f0fff0', '#34b98a']].map((c, i) => shop(...c, i)) };
-    S.mid = S.mid.map((m) => sprite(322, 820, (g) => g.drawImage(m, -34, 0))); // flat fronts only: no side walls in a side view
-    /** long picture that meets itself: top y, height, how fast it slides (1 = the road) */
-    const layer = (k, y, hh, par, paint) => { const L = len(k), img = mk(L, hh), g = img.getContext('2d'), put = (im, x, base, H, flip) => { const W = (H * im.width) / im.height; for (const X of [x - L, x, x + L]) if (X + W / 2 > 0 && X - W / 2 < L) { g.setTransform(flip ? -1 : 1, 0, 0, 1, X, base - y); g.drawImage(im, -W / 2, -H, W, H); } g.setTransform(1, 0, 0, 1, 0, 0); return W; }; const o = { img, y, L, par }; paint(g, L, put, o); return o; };
+    const r = rng(seed), n0 = (r() * 20) | 0, w = P.w, h = P.h, U = P.U, M = Math.min(h, w * 1.15) * 0.74, len = (k) => Math.min(4096, Math.ceil(w * k)), gy = (d, y = 0) => P.hz + (P.gh - y * U) / d;
+    P.deckH = HIGH;
+    const S = { house: [house(r, n0), house(r, n0 + 1)], mid: [0, 1, 2, 3, 4].map((i) => midrise(r, n0 + i)), tree: [tree(r), tree(r), tree(r)], shrub: [shrub(r), shrub(r)], lamp: lamp(r), sig: signal(r), cot: [['#ffe3ec', '#ff6f8f'], ['#e2f4ff', '#4f8ff0'], ['#fff3d0', '#ff9a3c'], ['#e8ffe8', '#2fb88a'], ['#f2e8ff', '#9a6cf0']].map((c) => cottage(...c)), shop: [['#fff0f6', '#ff6f9f'], ['#fff6dc', '#ff9a3c'], ['#ecf6ff', '#4f9cf0'], ['#f0fff0', '#34b98a']].map((c, i) => shop(...c, i)) };
+    /** long picture that meets itself: top y, height, distance (sets its speed) */
+    const layer = (k, y, hh, dist, paint) => { const L = len(k), img = mk(L, hh), g = img.getContext('2d'), put = (im, x, base, H, flip) => { const W = (H * im.width) / im.height; for (const X of [x - L, x, x + L]) if (X + W / 2 > 0 && X - W / 2 < L) { g.setTransform(flip ? -1 : 1, 0, 0, 1, X, base - y); g.drawImage(im, -W / 2, -H, W, H); } g.setTransform(1, 0, 0, 1, 0, 0); return W; }; const o = { img, y, L, v: (P.pan * U) / dist }; paint(g, L, put, o); return o; };
     const waves = (g, L, y0, a, n, col, hh) => { const q = r() * 6; g.fillStyle = col; g.beginPath(); g.moveTo(0, hh); for (let x = 0; x <= L; x += 8) g.lineTo(x, y0 - a * (Math.sin((x / L) * TAU * n + q) + 0.5 * Math.sin((x / L) * TAU * (n * 2 + 1)))); g.lineTo(L, hh); g.fill(); };
-    const yS = h * 0.665, yF = h * 0.705, yB = h * 0.752, yT = h * 0.762;
-    const skyline = layer(1.5, yS - h * 0.4, Math.ceil(h * 0.42), 0.1, (g, L) => { const b = h * 0.4; for (const [n, a, k] of [[22, 0.42, 0.34], [17, 0.7, 0.24]]) for (let i = 0; i < n; i++) { const x = ((i + r.r(0, 0.5)) / n) * L, W = Math.min((L / n) * r.r(0.6, 1.05), L - x - 2), H = h * k * r.r(0.4, 1), y = b - H, col = r.pick(['104,158,212', '130,160,218', '160,146,218', '110,182,206', '232,150,190']); g.fillStyle = lin(g, 0, y, 0, b, [[0, `rgba(${col},${a * 1.2})`], [0.75, `rgba(${col},${a * 0.7})`], [1, `rgba(${col},0)`]]); g.fillRect(x, y, W, H); g.fillRect(x + W * 0.7, y, W * 0.3, H); if (r() < 0.5) { g.fillStyle = `rgba(${col},${a})`; g.beginPath(); g.moveTo(x - W * 0.06, y); g.quadraticCurveTo(x + W * 0.42, y - W * 0.2, x + W / 2, y - W * 0.7); g.quadraticCurveTo(x + W * 0.58, y - W * 0.2, x + W * 1.06, y); g.fill(); } for (let j = 0; j < 7; j++) for (let q = 0; q < 3; q++) if (r() < 0.5) { g.fillStyle = r() < 0.5 ? `rgba(255,236,160,${a * 1.3})` : `rgba(255,255,255,${a * 0.8})`; g.fillRect(x + W * (0.14 + q * 0.27), y + H * (0.07 + j * 0.095), W * 0.14, H * 0.045); } } });
-    // ribbon roads that join themselves end to end, one with a loop; the monorail under them
-    const top = yS - h * 0.44, rw = M * 0.019, road = layer(2, top, Math.ceil(h * 0.46), 0.22, (g, L, _, o) => {
+    const yS = h * 0.452, yF = gy(8.5);
+    const skyline = layer(1.5, yS - h * 0.4, Math.ceil(h * 0.42), 34, (g, L) => { const b = h * 0.4; for (const [n, a, k] of [[22, 0.42, 0.34], [17, 0.7, 0.24]]) for (let i = 0; i < n; i++) { const x = ((i + r.r(0, 0.5)) / n) * L, W = Math.min((L / n) * r.r(0.6, 1.05), L - x - 2), H = h * k * r.r(0.4, 1), y = b - H, col = r.pick(['104,158,212', '130,160,218', '160,146,218', '110,182,206', '232,150,190']); g.fillStyle = lin(g, 0, y, 0, b, [[0, `rgba(${col},${a * 1.2})`], [0.75, `rgba(${col},${a * 0.7})`], [1, `rgba(${col},0)`]]); g.fillRect(x, y, W, H); g.fillRect(x + W * 0.7, y, W * 0.3, H); if (r() < 0.5) { g.fillStyle = `rgba(${col},${a})`; g.beginPath(); g.moveTo(x - W * 0.06, y); g.quadraticCurveTo(x + W * 0.42, y - W * 0.2, x + W / 2, y - W * 0.7); g.quadraticCurveTo(x + W * 0.58, y - W * 0.2, x + W * 1.06, y); g.fill(); } for (let j = 0; j < 7; j++) for (let q = 0; q < 3; q++) if (r() < 0.5) { g.fillStyle = r() < 0.5 ? `rgba(255,236,160,${a * 1.3})` : `rgba(255,255,255,${a * 0.8})`; g.fillRect(x + W * (0.14 + q * 0.27), y + H * (0.07 + j * 0.095), W * 0.14, H * 0.045); } } });
+    const top = yS - h * 0.4, rw = M * 0.022, road = layer(2, top, Math.ceil(h * 0.42), 16, (g, L, _, o) => {
       const A = [], B = [], yb = h * 0.24, am = h * 0.05, ro = M * 0.062, c = 0.75, yc = h * 0.3; for (let i = 0; i <= 200; i++) { const u = i / 200; A.push([u * L, h * 0.33 + h * 0.035 * Math.sin(u * TAU * 2 + 1) + h * 0.02 * Math.sin(u * TAU * 3)]); }
       const Y = (u) => yb + (yc - yb) * 0.5 * (1 + Math.cos((u - c) * TAU)) + am * 0.5 * (1 - Math.cos((u - c) * TAU * 2)) * Math.sin((u - c) * TAU); for (let i = 0; i <= 150; i++) B.push([(c * L * i) / 150, Y((c * i) / 150)]); for (let i = 1; i < 60; i++) { const q = (i / 60) * TAU; B.push([c * L + ro * Math.sin(q) + (i / 60) * 2, yc - ro * (1 - Math.cos(q))]); } for (let i = 0; i <= 50; i++) B.push([(c + (0.25 * i) / 50) * L + (i ? 0 : 2), Y(c + (0.25 * i) / 50)]);
-      o.A = even(A, 210); o.B = even(B, 260); o.My = h * 0.4; const bot = h * 0.46, pier = (x, y, W) => { g.fillStyle = lin(g, 0, y, 0, bot, [[0, 'rgba(232,230,252,.95)'], [1, `rgba(${MIST},.25)`]]); g.fillRect(x - W / 2, y, W, bot - y); };
+      o.A = even(A, 210); o.B = even(B, 260); o.My = h * 0.375; const bot = h * 0.42, pier = (x, y, W) => { g.fillStyle = lin(g, 0, y, 0, bot, [[0, 'rgba(232,230,252,.95)'], [1, `rgba(${MIST},.25)`]]); g.fillRect(x - W / 2, y, W, bot - y); };
       for (const [p, n] of [[o.B, 9], [o.A, 8]]) { for (let i = 0; i < n; i++) { const [x, y] = along(p, (i + 0.5) / n); pier(x, y, rw * 0.5); } const ext = p.slice(-8, -1).map(([x, y]) => [x - L, y]).concat(p, p.slice(1, 8).map(([x, y]) => [x + L, y])), k = (i) => hue((i - 7) / (p.length - 1)); ribbon(g, ext, rw, 0, k); }
       for (let i = 0; i < 14; i++) pier(((i + 0.5) / 14) * L, o.My, rw * 0.3); g.fillStyle = '#f4f4ff'; g.fillRect(0, o.My, L, rw * 0.5); g.fillStyle = '#b0a8e4'; g.fillRect(0, o.My + rw * 0.4, L, rw * 0.22);
     });
-    const sea = layer(1.3, yS - 2, Math.ceil(yF - yS + h * 0.03), 0.32, (g, L) => { const H = g.canvas.height; g.fillStyle = lin(g, 0, 0, 0, H, [[0, '#bdeef8'], [0.3, '#6fd0f2'], [1, '#2fa4e4']]); g.fillRect(0, 0, L, H); for (let i = 0; i < 170; i++) { const y = r() * H; g.fillStyle = r.pick(['rgba(255,255,255,.65)', 'rgba(255,200,230,.5)', 'rgba(255,240,160,.5)']); const x = r() * L * 0.97; g.fillRect(x, y, M * r.r(0.01, 0.035), 2); } });
-    // the fairground shore
-    const sl = [], wh = []; const fair = layer(2.3, yF - M * 0.47, Math.ceil(M * 0.47 + h * 0.06), 0.5, (g, L, put, o) => {
+    const sea = layer(1.3, yS - 2, Math.ceil(yF - yS + h * 0.03), 12, (g, L) => { const H = g.canvas.height; g.fillStyle = lin(g, 0, 0, 0, H, [[0, '#bdeef8'], [0.3, '#6fd0f2'], [1, '#2fa4e4']]); g.fillRect(0, 0, L, H); for (let i = 0; i < 170; i++) { const y = r() * H; g.fillStyle = r.pick(['rgba(255,255,255,.65)', 'rgba(255,200,230,.5)', 'rgba(255,240,160,.5)']); const x = r() * L * 0.97; g.fillRect(x, y, M * r.r(0.01, 0.035), 2); } });
+    const sl = [], wh = []; const fair = layer(2.3, yF - M * 0.47, Math.ceil(M * 0.47 + h * 0.06), 8.5, (g, L, put, o) => {
       const H = g.canvas.height; waves(g, L, M * 0.455, M * 0.008, 3, '#6cc45c', H); waves(g, L, M * 0.468, M * 0.007, 4, '#8cd86a', H); const e = (x) => (x * L) | 0, st = site(r);
       put(stand(), e(0.12), yF, M * 0.235); wh.push([e(0.12), yF - M * 0.2, M * 0.155]); put(clock(r), e(0.255), yF, M * 0.4); [[0.33, 0.33], [0.375, 0.42], [0.43, 0.35], [0.48, 0.45], [0.53, 0.37]].forEach(([x, k], i) => put(bloom(r, i + n0), e(x), yF + M * 0.004 * (i % 2), M * k)); [[0.03, '#ff8f4f'], [0.62, '#5f9cf0'], [0.965, '#4fbf8a']].forEach(([x, c]) => { put(mill(c), e(x), yF, M * 0.25); sl.push([sails(c), e(x), yF - M * 0.19, M * 0.215, r() * 6]); }); put(st, e(0.8), yF + M * 0.01, M * 0.43);
       for (let i = 0; i < 15; i++) { const x = e((i + r.r(0.1, 0.9)) / 15); if (r() < 0.5) put(r.pick(S.cot), x, yF + M * 0.012, M * r.r(0.085, 0.11), r() < 0.5); else put(r.pick(S.tree), x, yF + M * 0.014, M * r.r(0.12, 0.17), r() < 0.5); } for (let i = 0; i < 260; i++) ell(g, r() * L, M * r.r(0.475, 0.5), M * 0.004, M * 0.003, r.pick(HUES));
     });
-    // the shopping street, front on
-    const street = layer(2.3, yB - M * 0.36, Math.ceil(M * 0.37), 0.8, (g, L, put) => { const kinds = ['shop', 'cot', 'mid', 'shop', 'house', 'cot', 'mid', 'shop', 'cot', 'house', 'mid', 'shop', 'cot', 'mid'], K = { shop: 0.19, cot: 0.185, mid: 0.33, house: 0.225 }, cnt = {}, list = []; let x = 0, i = (r() * 14) | 0; for (;;) { const k = kinds[i++ % 14], im = S[k][(cnt[k] = (cnt[k] ?? (r() * 9) | 0) + 1) % S[k].length], H = M * K[k] * r.r(0.92, 1.08), W = (H * im.width) / im.height; if (x + W > L) break; list.push([im, x + W / 2, H]); x += W + M * r.r(0.006, 0.05); } const pad = (L - x) / list.length; list.forEach(([im, X, H], j) => put(im, X + pad * (j + 0.5), yB, H)); }); // leftover space is shared out, so the end meets the beginning
-    const walk = layer(2, yT - M * 0.24, Math.ceil(M * 0.26), 1, (g, L, put) => { const n = Math.max(4, Math.round(L / (M * 0.46))), gar = garland(), c = L / n; for (let i = 0; i < n; i++) { const x = i * c; put(S.lamp, x, yT, M * 0.19); if (i % 2) put(gar, x + c / 2, yT, M * 0.15); else put(r.pick(S.tree), x + c * r.r(0.35, 0.65), yT, M * r.r(0.18, 0.225), r() < 0.5); for (let j = 0; j < 2; j++) put(r.pick(S.shrub), x + c * r.r(0.15, 0.9), yT + M * 0.004, M * r.r(0.038, 0.05), r() < 0.5); if (i === 1) put(S.sig, x + c * 0.12, yT, M * 0.16); } });
-    const g0 = yB - 2, y = (v) => h * v - g0, ground = layer(1.25, g0, Math.ceil(h - g0), 1, (g, L) => { const H = h - g0; g.fillStyle = lin(g, 0, 0, 0, y(0.77), [[0, '#a4e078'], [1, '#78c456']]); g.fillRect(0, 0, L, H); for (let i = 0; i < 200; i++) ell(g, r() * L, r() * y(0.765), 3, 2, r.pick(['#fff', '#ffd24a', '#ff9ac4'])); g.fillStyle = '#fbf0dc'; g.fillRect(0, y(0.767), L, H); g.fillStyle = 'rgba(150,130,160,.35)'; const nt = Math.round(L / (M * 0.05)); for (let i = 0; i < nt; i++) g.fillRect((i * L) / nt, y(0.767), 2, h * 0.012); g.fillStyle = '#d8c8cc'; g.fillRect(0, y(0.779), L, h * 0.006);
-      g.fillStyle = lin(g, 0, y(0.785), 0, y(0.978), [[0, '#858da4'], [0.5, '#949cb2'], [1, '#868ea6']]); g.fillRect(0, y(0.785), L, h * 0.193); for (let i = 0; i < 26; i++) { const k = r.r(0.15, 0.85); puff(g, k * L, y(r.r(0.8, 0.96)), L * 0.07, h * 0.014, r() < 0.5 ? '255,255,255' : '70,76,110', 0.08, r, 3); }
-      g.fillStyle = '#ffd65c'; g.fillRect(0, y(0.815), L, h * 0.0035); g.fillRect(0, y(0.8215), L, h * 0.0035); const nd = Math.round(L / (M * 0.14)); g.fillStyle = '#fffaf0'; for (let i = 0; i < nd; i++) g.fillRect(((i + 0.2) * L) / nd, y(0.89), (L / nd) * 0.55, h * 0.006); g.fillStyle = '#fbf0dc'; g.fillRect(0, y(0.978), L, H); g.fillStyle = '#d8c8cc'; g.fillRect(0, y(0.976), L, h * 0.004); g.fillStyle = '#7cc95a'; g.fillRect(0, y(0.99), L, H); });
-    const fore = layer(2.3, h - M * 0.075, Math.ceil(M * 0.08), 1.4, (g, L, put) => { for (let i = 0; i < 7; i++) { const x = ((i + r.r(0.2, 0.8)) / 7) * L; put(r.pick(S.shrub), x, h + M * 0.015, M * r.r(0.055, 0.075), r() < 0.5); if (i % 2) put(r.pick(S.shrub), x + M * 0.13, h + M * 0.02, M * 0.05); } });
-    T = { layers: [skyline, road, sea, fair, street, walk, ground], fore, road, fair, sl, wh, rw, M, yS, v: P.pan * P.U, wheel: wheel(), cab: HUES.map(cabin), boats: [boat('#ff7a6a', '#ffd24a'), boat('#5f9cff', '#fff'), boat('#4fd0a0', '#ffb0d0')].map((b, i) => [b, r(), r.r(0.6, 1)]).concat([[boat('#b57cff', '#fff0a0'), r(), 0.8]]) };
-    return { props: [], gate: null };
+    // ---- the real town: every thing stands at its own X and distance ----
+    const LW = PER * 2, props = [], stand2 = (img, X, d, hh, o = {}) => props.push({ img, X, d, h: hh, x: 0, ph: r() * 6, ...o }), street = (X, q) => { const u = wrap(X - CROSS + PER / 2, PER) - PER / 2; return Math.abs(u) < q; }; // keep the cross streets open
+    const row = (d, kinds, size, gap) => { let i = (r() * kinds.length) | 0; for (let c = 0; c < 2; c++) { const a = c * PER + STREET + 0.1, b = (c + 1) * PER - STREET - 0.1, list = []; let x = a; for (;;) { const k = kinds[i++ % kinds.length], im = r.pick(S[k]), H = size[k] * r.r(0.92, 1.1), W = (H * im.width) / im.height; if (x + W > b) break; list.push([im, x + W / 2, H]); x += W + gap; } const pad = (b - x + gap) / list.length; list.forEach(([im, X, H], j) => stand2(im, X + pad * (j + 0.5), d, H, { shade: 1 })); } };
+    row(5.7, ['mid', 'mid', 'house', 'mid'], { mid: 2.5, house: 1.5 }, 0.12); row(4.2, ['shop', 'cot', 'shop', 'house', 'cot'], { shop: 0.92, cot: 0.95, house: 1.15 }, 0.16);
+    for (let i = 0; i < 12; i++) { const X = ((i + r.r(0.1, 0.9)) / 12) * LW; if (!street(X, 0.5)) stand2(r.pick(S.tree), X, r.r(3.78, 3.92), r.r(0.62, 0.85), { sway: 0.012, flip: r() < 0.5, shade: 1 }); }
+    for (let i = 0; i < 9; i++) { const X = ((i + r.r(0.2, 0.8)) / 9) * LW, u = wrap(X, PER); if (street(X, 0.5) || (u > UP - 0.6 && u < UP + 2.2) || (u > DN - 0.4 && u < DN + 2.6)) continue; stand2(r.pick(S.tree), X, r.r(2.05, 2.2), r.r(0.42, 0.5), { sway: 0.014, flip: r() < 0.5, shade: 1 }); }
+    for (let i = 0; i < 46; i++) { const X = ((i + r()) / 46) * LW, u = wrap(X, PER), d = r() < 0.5 ? r.r(2.5, 2.76) : r.r(1.98, 2.24); if (street(X, 0.5) || (d < 2.3 && ((u > UP - 0.9 && u < UP + 2.1) || (u > DN - 0.1 && u < DN + 2.9)))) continue; stand2(r.pick(S.shrub), X, d, r.r(0.1, 0.15), { flip: r() < 0.5, bare: 1 }); }
+    for (let c = 0; c < 2; c++) { for (const [o, d] of [[-0.42, 1.91], [0.42, 2.78], [-0.42, 3.6]]) stand2(S.lamp, c * PER + CROSS + o, d, 0.62, { shade: 1, flip: o > 0 }); stand2(S.sig, c * PER + CROSS + 0.4, 1.91, 0.46, { shade: 1 }); stand2(S.sig, c * PER + CROSS - 0.42, 2.78, 0.46, { shade: 1 }); for (const o of [2.1, 3.5, 5.2]) stand2(S.lamp, c * PER + o, 3.6, 0.62, { shade: 1 }); }
+    // flyover and ramps: drawn in pieces so that cars pass behind rails and in front of pillars
+    props.push({ d: 2.75, draw: (g, P) => deck(g, P) }, { d: 2.285, draw: (g, P) => rails(g, P) }, { d: 2.28, draw: (g, P) => ramps(g, P) }, { d: 1.935, draw: (g, P) => rampRails(g, P) });
+    // the ground that looks the same everywhere: one still picture (marks, tiles, flowers and streets move over it)
+    const gt = Math.floor(gy(8.5)) - 1, still = mk(w, h - gt), g = still.getContext('2d'), band = (a, b, col) => { const y0 = gy(b) - gt, y1 = gy(a) - gt; g.fillStyle = typeof col === 'string' ? col : lin(g, 0, y0, 0, y1, col); g.fillRect(0, y0, w, y1 - y0 + 0.6); };
+    band(0.9, 9, [[0, '#9fe08a'], [0.4, '#a4e078'], [1, '#78c456']]); for (const [a, b] of [FRONT, FAR]) { band(b, b + (b > 3 ? 0.16 : 0.08), KERB); band(b, b + 0.015, '#d8c8cc'); band(a, b, [[0, '#858da4'], [0.5, '#949cb2'], [1, '#868ea6']]); band(a - (a > 2 ? 0.1 : 0.05), a, KERB); } band(0.9, 0.985, '#7cc95a');
+    for (let i = 0; i < 40; i++) { const d = r.r(FRONT[0] + 0.05, FRONT[1] - 0.05); puff(g, r() * w, gy(d) - gt, w * 0.1, (h * 0.02) / d, r() < 0.5 ? '255,255,255' : '70,76,110', 0.07, r, 3); } for (const d of [1.55, 1.565]) { g.fillStyle = '#ffd65c'; g.fillRect(0, gy(d) - gt - (d > 1.56 ? h * 0.004 : 0), w, h * 0.0032); }
+    const fl = Array.from({ length: 240 }, () => { const k = r(); return [r() * LW, k < 0.45 ? r.r(1.96, 2.86) : k < 0.7 ? r.r(3.7, 4.1) : r.r(4.3, 7.5), r.pick(['#fff', '#ffd24a', '#ff9ac4', '#c9a0ff'])]; });
+    const fore = layer(2.3, h - M * 0.1, Math.ceil(M * 0.11), 0.94, (g, L, put) => { for (let i = 0; i < 6; i++) { const x = ((i + r.r(0.2, 0.8)) / 6) * L; put(r.pick(S.shrub), x, h + M * 0.03, M * r.r(0.07, 0.095), r() < 0.5); } });
+    T = { layers: [skyline, road, sea, fair], fore, road, fair, sl, wh, rw, M, yS, LW, still, gt, fl, wheel: wheel(), cab: HUES.map(cabin), boats: [boat('#ff7a6a', '#ffd24a'), boat('#5f9cff', '#fff'), boat('#4fd0a0', '#ffb0d0')].map((b, i) => [b, r(), r.r(0.6, 1)]).concat([[boat('#b57cff', '#fff0a0'), r(), 0.8]]) };
+    P.town = T; return { props, gate: null };
   },
+  /** the whole town slides under the camera */
+  tick(P, props, t) { const cam = t * P.pan, L = P.town.LW; for (const o of props) if (o.X != null) o.x = wrap(o.X - cam + L / 2, L) - L / 2; },
   init(W, H, r) { return { cars: ['#ff5f7a', '#ffc93c', '#4f9cff', '#4fd08a', '#b57cff', '#ff8f4f'].map(minicar), tram: tram(), bal: [['#ff6f8f', '#fff0c8', '#ffb03c'], ['#5fa8ff', '#fff', '#8fe0ff'], ['#b57cff', '#ffd0f0', '#ff8fc0'], ['#4fd08a', '#fff6b0', '#ffc93c']].map((c, i) => [balloon(c), (i + r.r(0.1, 0.8)) / 4, r.r(0.03, 0.17), r.r(0.055, 0.09), r() * 6]), kit: [kite('#ff6f8f', '#ffd24a'), kite('#4fc8f0', '#fff0a0'), kite('#9a7cff', '#ffb0e0')].map((k, i) => [k, (i + r.r(0.2, 0.8)) / 3, r.r(0.14, 0.3), r() * 6]), c: sky(r, '150,186,226', '238,247,255'), p: Array.from({ length: 14 }, () => [r(), r(), r.r(0.6, 1.4), r() * 6]) }; },
-  behind(g, W, H, t, A) {
-    const u = Math.max(W, H) / 1000, { layers, road, fair, rw, M, v } = T, at = (o) => -mod((t * v * o.par) / o.L) * o.L; drawSky(g, W, H, t, A.c);
+  behind(g, W, H, t, A, _, P) {
+    const u = Math.max(W, H) / 1000, T = P.town, { layers, road, fair, rw, M } = T, at = (o) => -mod((t * o.v) / o.L) * o.L; drawSky(g, W, H, t, A.c);
     const each = (o, x, w, f) => { for (let X = at(o) + x - o.L; X < W + w; X += o.L) if (X > -w) f(X); }; // every copy of a moving part that is on screen
     for (const o of layers) {
       if (o === road) { for (const [im, x, y, w, p] of A.bal) spr(g, im, (1.1 - mod(x + t * 0.00022) * 1.2) * W, y * H + w * 760 * u + Math.sin(t * 0.01 + p) * 10 * u, w * 1000 * u, 1, 0.05 * Math.sin(t * 0.014 + p)); for (const [im, x, y, p] of A.kit) spr(g, im, x * W + Math.sin(t * 0.009 + p) * 40 * u, y * H + Math.sin(t * 0.017 + p) * 16 * u, 24 * u, 1, 0.4 + 0.3 * Math.sin(t * 0.02 + p)); }
       if (o === fair) for (const [im, x, k] of T.boats) { const s = mod(x - t * 0.0004 * k) * (W + M * 0.2) - M * 0.1; spr(g, im, s, T.yS + M * 0.008 * k + Math.sin(t * 0.03 + x * 9) * 2, M * 0.07 * k, 1, 0.04 * Math.sin(t * 0.03 + x * 20)); }
-      const r0 = o.par >= 0.8 ? Math.round : (q) => q; for (let x = at(o); x < W; x += o.L) g.drawImage(o.img, r0(x), o.y);
+      for (let x = at(o); x < W; x += o.L) g.drawImage(o.img, x, o.y);
       if (o === road) { const ride = (p, q, back, im, w) => { const [x, y, a] = along(p, q), h = a + (back ? Math.PI : 0), l = Math.cos(h) < 0 ? -1 : 1; each(o, x, w, (X) => spr(g, im, X, o.y + y - rw * 0.7, w, l, l < 0 ? h - Math.PI : h)); }; // wheels always down
         for (let i = 0; i < 16; i++) ride(o.B, i / 16 + t * 0.0003, 0, A.cars[i % 6], rw * 2.1); for (let i = 0; i < 13; i++) ride(o.A, i / 13 - t * 0.00022, 1, A.cars[(i + 3) % 6], rw * 2.1); each(o, mod(t * 0.0006) * o.L, rw * 9, (X) => spr(g, A.tram, X, o.y + o.My - rw * 0.75, rw * 9)); }
       if (o === fair) { for (const [x, y, R] of T.wh) each(o, x, R * 1.3, (X) => { const a = t * 0.0032; spr(g, T.wheel, X, y, R * 2.2, 1, a); for (let i = 0; i < 12; i++) { const q = a + (i / 12) * TAU; spr(g, T.cab[i % 7], X + Math.cos(q) * R, y + Math.sin(q) * R + R * 0.1, R * 0.2); } }); for (const [im, x, y, w, p] of T.sl) each(o, x, w, (X) => spr(g, im, X, y, w, 1, p + t * 0.014)); }
     }
   },
+  onGround(g, P) {
+    const { w, hz, gh, U, t } = P, T = P.town, cam = t * P.pan, sx = (X, d) => w / 2 + ((X - cam) * U) / d, gy = (d) => hz + gh / d, vis = P.vis, quad = (col, ...p) => { g.fillStyle = col; g.beginPath(); p.forEach(([X, d], i) => (i ? g.lineTo(sx(X, d), gy(d)) : g.moveTo(sx(X, d), gy(d)))); g.fill(); };
+    const rep = (step, off, d, f) => { for (let n = Math.floor((cam - vis(d) - off) / step) - 1, X; (X = n * step + off) < cam + vis(d) + step; n++) f(X); };
+    g.drawImage(T.still, 0, T.gt);
+    for (const [X, d, c] of T.fl) { const x = w / 2 + ((wrap(X - cam + T.LW / 2, T.LW) - T.LW / 2) * U) / d; if (x < -5 || x > w + 5) continue; const q = (U * 0.011) / d; g.fillStyle = c; g.fillRect(x - q, gy(d) - q * 0.7, q * 2, q * 1.4); }
+    for (const [d0, d1, s] of [[1.86, 1.94, 0.2], [0.99, 1.04, 0.2], [3.46, 3.62, 0.3], [2.74, 2.84, 0.3]]) { g.strokeStyle = 'rgba(150,130,160,.4)'; g.lineWidth = Math.max(1, (U * 0.004) / d0); g.beginPath(); rep(s, 0, d1, (X) => { g.moveTo(sx(X, d0), gy(d0)); g.lineTo(sx(X, d1), gy(d1)); }); g.stroke(); }
+    rep(0.42, 0, 1.3, (X) => quad(LINE, [X, 1.28], [X + 0.22, 1.28], [X + 0.22, 1.297], [X, 1.297])); rep(0.42, 0, 3.3, (X) => quad(LINE, [X, 3.12], [X + 0.22, 3.12], [X + 0.22, 3.165], [X, 3.165]));
+    // cross streets, straight to the horizon
+    rep(PER, CROSS, 8, (X) => { const s = STREET; for (const [a, b] of [[FRONT[1] - 0.01, FAR[0] + 0.01], [FAR[1] - 0.01, 8.4]]) { quad(KERB, [X - s - 0.07, a], [X + s + 0.07, a], [X + s + 0.07, b], [X - s - 0.07, b]); quad(ROAD, [X - s, a], [X + s, a], [X + s, b], [X - s, b]); for (let d = a + 0.28; d < Math.min(b - 0.2, 7); d += 0.3) quad(LINE, [X - 0.012, d], [X + 0.012, d], [X + 0.012, d + 0.15], [X - 0.012, d + 0.15]); }
+      for (const [a, b] of [[1.9, 2.04], [2.66, 2.8], [3.5, 3.72]]) for (let i = 0; i < 6; i++) { const q = X - s + 0.03 + i * 0.1; quad(LINE, [q, a], [q + 0.052, a], [q + 0.052, b], [q, b]); } });
+    // where ramps leave and meet the front road
+    rep(PER, UP, 2.3, (X) => { quad(ROAD, [X - 1, 1.85], [X + 0.02, 1.85], [X + 0.12, RD[0]], [X + 0.12, RD[1]], [X - 0.12, RD[1]]); quad('rgba(50,40,90,.07)', [X + 0.1, 1.88], [X + RAMP + 0.9, 1.9], [X + RAMP + 0.9, 2.3], [X + 0.1, 2.3]); });
+    rep(PER, DN + RAMP, 2.3, (X) => { quad('rgba(50,40,90,.07)', [X - 0.1, 1.88], [X - RAMP - 0.9, 1.9], [X - RAMP - 0.9, 2.3], [X - 0.1, 2.3]); quad(ROAD, [X + 1, 1.85], [X - 0.02, 1.85], [X - 0.12, RD[0]], [X - 0.12, RD[1]], [X + 0.12, RD[1]]); });
+    quad('rgba(50,40,90,.13)', [cam - vis(3), 2.35], [cam + vis(3), 2.35], [cam + vis(3), 2.85], [cam - vis(3), 2.85]); // the flyover's shadow
+  },
   front(g, W, H, t, A) {
-    const u = Math.max(W, H) / 1000, o = T.fore; for (let x = -mod((t * T.v * o.par) / o.L) * o.L; x < W; x += o.L) g.drawImage(o.img, Math.round(x), o.y);
+    const u = Math.max(W, H) / 1000, o = T.fore; for (let x = -mod((t * o.v) / o.L) * o.L; x < W; x += o.L) g.drawImage(o.img, Math.round(x), o.y);
     for (const [a, b, s, p] of A.p) { const x = (1 - mod(a + t * 0.0006 * s)) * W, y = mod(b + t * 0.0005 * s) * H + Math.sin(t * 0.02 + p) * 14 * u; ell(g, x, y, 4.6 * s * u, 2.6 * s * u, 'rgba(255,170,200,.85)', t * 0.02 + p); } // petals on the wind
   },
 };
+
