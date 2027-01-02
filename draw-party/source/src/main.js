@@ -83,7 +83,7 @@ function enterDraw(hab) { me.hab = hab; me.out = null; bubble(null); show('draw'
 function startSolo(hab) { me.solo = true; me.mine = []; me.seed = seed(); enterDraw(hab); }
 function world(hab) { // the phone's window into a place; built once, reused
   const key = hab + me.seed; if (mine && mine.key === key) return mine; if (mine) mine.stop();
-  mine = new Stage($('#m'), hab, me.seed, { maxPx: 1.1e6, sfx }); mine.key = key; if (me.solo) mine.restore(me.mine.filter((d) => !me.out || d.id !== me.out.id)); return mine;
+  mine = new Stage($('#m'), hab, me.seed, { maxPx: 3.3e6, sfx }); mine.key = key; if (me.solo) mine.restore(me.mine.filter((d) => !me.out || d.id !== me.out.id)); return mine;
 }
 // The finished animal wakes up in its place on this phone. Alone: it stays and lives here. At a party: touch anywhere and it
 // sets off that way, out of the phone, and a moment later comes in over the edge of the big screen.
@@ -176,7 +176,7 @@ function enterHost(code, key) {
   });
 }
 const from = (m) => ({ ...m.o, side: m.id.endsWith('-L') ? -1 : m.id.endsWith('-R') ? 1 : 0 });
-function setScene(m) { if (host.stage) host.stage.stop(); document.body.dataset.page = 'host'; host.stage = new Stage($('#s'), m.hab, m.seed, { sfx }); host.stage.restore(m.drawings); bgm(WORLDS[m.hab].bgm); window.__stage = host.stage; }
+function setScene(m) { if (host.stage) host.stage.stop(); document.body.dataset.page = 'host'; host.stage = new Stage($('#s'), m.hab, m.seed, { maxPx: 4.2e6, sfx }); host.stage.restore(m.drawings); bgm(WORLDS[m.hab].bgm); window.__stage = host.stage; }
 function addName(n) { host.names++; $('#who').append(el('span', '', n)); $('#count').textContent = host.names; }
 function joined(n) { sfx('pop'); const t = el('div', 'hello', n); $('#hellos').append(t); setTimeout(() => t.classList.add('bye'), 4200); setTimeout(() => t.remove(), 4800); }
 function start() { host.started = true; document.body.classList.add('started'); sfx('cheer'); awake(); const r = document.documentElement; if (r.requestFullscreen && !document.fullscreenElement) { try { const p = r.requestFullscreen(); p && p.catch(() => {}); } catch (e) {} } peek(); }
