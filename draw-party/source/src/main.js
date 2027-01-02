@@ -170,7 +170,13 @@ const host = { code: null, net: null, stage: null, started: false };
 let lock = null;
 async function awake() { try { if (navigator.wakeLock && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) {} }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && page === 'host') awake(); try { if (document.hidden) audio.ctx.suspend(); else audio.ctx.resume(); } catch (e) {} });
-function setup() { show('setup'); places($('#setup .places'), open); }
+/** the grown-up picks a place: first touch only selects it (named, ticked), the button says what will happen and does it */
+function choose(root, word, now, done) {
+  const go = $(root + ' .confirm'), box = $(root + ' .places'); let sel = null; go.disabled = true; go.textContent = word[0];
+  places(box, (h) => { if (h === now) return; sel = h; sfx('tap'); [...box.children].forEach((b, i) => { b.classList.toggle('sel', HABS[i] === h); b.setAttribute('aria-pressed', HABS[i] === h); }); go.disabled = false; go.textContent = word[1] + HAB[h]; }, now);
+  [...box.children].forEach((b, i) => b.append(el('span', '', HAB[HABS[i]] + (HABS[i] === now ? ' · now' : '')))); go.onclick = () => { if (sel) done(sel); };
+}
+function setup() { show('setup'); choose('#setup', ['Continue', 'Continue with '], null, open); }
 async function open(hab) {
   wait(true);
   try { const r = await createRoom(hab); store.set('host', JSON.stringify({ code: r.code, key: r.key })); enterHost(r.code, r.key); }
@@ -237,7 +243,7 @@ async function hostMode() {
   if (!h) { setup(); return; }
   wait(true); let info = null; try { info = await roomInfo(h.code); } catch (e) {} wait(false);
   if (!info) { store.set('host', null); setup(); return; }
-  ask('', [['', 'Continue', () => enterHost(h.code, h.key), true, 1], ['', 'New party', () => { closeRoom(h); setup(); }, false, 1]], info.hab);
+  ask('Your party is still on', [['', 'Go back to it', () => enterHost(h.code, h.key), true, 1], ['', 'End it, start new', () => { closeRoom(h); setup(); }, false, 1]], info.hab);
 }
 const on = (s, f) => { $(s).addEventListener('click', f); };
 on('#tv', hostMode); on('#enterb', () => enter()); on('#enter .back', home); $('#letters').addEventListener('input', (e) => { const v = (e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5)); if (v.length === 5) typed(v); });
@@ -252,7 +258,7 @@ on('#note', () => { me.music = !me.music; music(); });
 on('#bubble', () => { if (draw.state === 'paint' && draw.touched) draw.release(); else offerMove(); });
 on('#start', start); $('#lobby').addEventListener('click', (e) => { if (e.target.id === 'lobby' && host.ran) start(); }); // mid-party the card is only a peek: touch beside it to go on
  on('#hshare', () => share(roomUrl(host.code))); on('#showqr', () => { host.started = false; document.body.classList.remove('started'); });
-on('#change', () => { places($('#move .places'), (h) => { $('#move').hidden = true; if (h !== host.stage.hab) { wait(true); host.net.send({ t: 'hab', hab: h }); setTimeout(() => { if (host.stage && host.stage.hab !== h) { wait(false); toast('wifi'); } }, 7000); } }, host.stage.hab); $('#move').hidden = false; }); on('#move .close', () => { $('#move').hidden = true; });
+on('#change', () => { choose('#move', ['Change place', 'Go to '], host.stage.hab, (h) => { $('#move').hidden = true; wait(true); host.net.send({ t: 'hab', hab: h }); setTimeout(() => { if (host.stage && host.stage.hab !== h) { wait(false); toast('wifi'); } }, 7000); }); $('#move').hidden = false; }); on('#move .close', () => { $('#move').hidden = true; });
 on('#end', () => ask('End the party?', [['', 'Keep playing', null, true, 1], ['', 'Hold to end', () => { if (!host.net || !$('#off').hidden) { toast('wifi'); return; } host.net.send({ t: 'end' }); store.set('host', null); setTimeout(() => { leaveHost(); home(); }, 300); }, false, 'hold']]));
 $('#s').addEventListener('pointerdown', (e) => { if (host.stage && host.started) { host.stage.tap(e.clientX, e.clientY); peek(); } });
 
