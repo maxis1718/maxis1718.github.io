@@ -26,7 +26,7 @@ addEventListener('click', (e) => { const b = e.target.closest('.mute'); if (b) {
 
 // ---------- pages ----------
 let page = '';
-function show(name) { page = name; document.body.dataset.page = name; stopCtl(); }
+function show(name) { page = name; if (name !== 'draw') { document.body.style.background = ''; draw && (draw.bgKey = ''); } document.body.dataset.page = name; stopCtl(); }
 const wait = (on) => { $('#load').hidden = !on; };
 let toastT = 0;
 function toast(ic, text) { const t = $('#toast'); t.innerHTML = ICON[ic] || ''; if (text) t.append(el('span', '', text)); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 1700); }
@@ -75,10 +75,12 @@ function fit() {
 }
 
 // ---------- player ----------
-const me = { solo: true, hab: null, mine: [], net: null, up: false, seed: 0, next: null };
+/** Alone: the place's song. At a party the big screen plays it, so phones start silent, but music can be switched on (playing from far away). */
+function music() { const on = me.solo || me.music; $('#note').classList.toggle('off', !on); bgm(on ? WORLDS[me.hab].bgm : null); }
+const me = { solo: true, hab: null, music: false, mine: [], net: null, up: false, seed: 0, next: null };
 let mine = null; // the phone's own little world (drawing alone)
-function enterDraw(hab) { me.hab = hab; me.out = null; bubble(null); show('draw'); document.body.classList.toggle('solo', me.solo); $('#online').hidden = true; draw.begin(hab); }
-function startSolo(hab) { me.solo = true; me.mine = []; me.seed = seed(); bgm(WORLDS[hab].bgm); enterDraw(hab); }
+function enterDraw(hab) { me.hab = hab; me.out = null; bubble(null); show('draw'); document.body.classList.toggle('solo', me.solo); $('#online').hidden = true; draw.begin(hab); music(); }
+function startSolo(hab) { me.solo = true; me.mine = []; me.seed = seed(); enterDraw(hab); }
 function world(hab) { // the phone's window into a place; built once, reused
   const key = hab + me.seed; if (mine && mine.key === key) return mine; if (mine) mine.stop();
   mine = new Stage($('#m'), hab, me.seed, { maxPx: 1.1e6, sfx }); mine.key = key; if (me.solo) mine.restore(me.mine.filter((d) => !me.out || d.id !== me.out.id)); return mine;
@@ -88,7 +90,7 @@ function world(hab) { // the phone's window into a place; built once, reused
 async function openMine() {
   const out = me.out; if (!me.solo && me.next) { me.hab = me.next; me.next = null; } // everybody moved on: it travels to the new place
   bubble(null); show('mine'); document.body.classList.toggle('sending', !me.solo); const st = world(me.hab); st.resize(); $('#m').classList.remove('open'); void $('#m').offsetWidth; $('#m').classList.add('open');
-  if (me.solo) { bgm(WORLDS[me.hab].bgm); }
+  music();
   let b; try { b = new Beast(out.o, await out.baking, st); } catch (e) { console.error(e); me.solo ? 0 : setOff(1); return; }
   if (page !== 'mine' || me.out !== out) return;
   const d = 1.3; Object.assign(b, { x: 0, d, y: b.floor ? 0 : b.freeY(d, 0.42) }); Object.assign(b, { tx: 0, td: d, ty: b.y, wait: me.solo ? 70 : 1e9, then: null }); b.poke(); b.spin = 0; b.wait = me.solo ? 70 : 1e9;
@@ -116,7 +118,7 @@ async function openJoin(code) {
   me.pid = uid(); $('#name').value = nickname(info.hab);
 }
 function join() {
-  me.solo = false; me.up = false; me.next = null; me.mine = []; me.seed = seed(); wait(true); store.set('me', JSON.stringify({ code: me.code, pid: me.pid, name: me.name })); let first = true;
+  me.solo = false; me.music = false; me.up = false; me.next = null; me.mine = []; me.seed = seed(); wait(true); store.set('me', JSON.stringify({ code: me.code, pid: me.pid, name: me.name })); let first = true;
   if (me.net) me.net.close();
   me.net = connect(me.code, { role: 'player', pid: me.pid, name: me.name }, {
     up() { me.up = true; $('#online').hidden = true; },
@@ -134,12 +136,12 @@ function moved(hab) {
   me.next = hab; sfx('chime');
   if (draw.state === 'pick' && page === 'draw') ask('', [['go', 'Go there', () => offerMove(), true]], hab); else if (draw.state === 'paint') bubble(hab);
 }
-function offerMove() { if (me.next && !me.solo) { const h = me.next; me.next = null; me.hab = h; bubble(null); $('#ask').hidden = true; draw.begin(h); } }
+function offerMove() { if (me.next && !me.solo) { const h = me.next; me.next = null; me.hab = h; bubble(null); $('#ask').hidden = true; draw.begin(h); music(); } }
 // The room is over. The page under the card is untouched: same drawing, same colours.
 function roomEnded() {
   const going = page === 'mine'; me.solo = true; me.up = false; me.next = null; me.mine = []; bubble(null); $('#online').hidden = true; sfx('done'); document.body.classList.remove('sending');
   if (going && me.out) { clearTimeout(me.out.auto); if (me.out.body && !me.out.off) me.out.body.wait = 60; if (!me.out.off) me.mine.push(me.out); }
-  ask('', [['brush', 'Keep drawing on my own', () => { document.body.classList.add('solo'); bgm(WORLDS[me.hab].bgm); if (page === 'draw' && draw.state === 'gone') draw.openPick(); }, true], ['home', 'Home', home]], me.hab, true);
+  ask('', [['brush', 'Keep drawing on my own', () => { document.body.classList.add('solo'); music(); if (page === 'draw' && draw.state === 'gone') draw.openPick(); }, true], ['home', 'Home', home]], me.hab, true);
 }
 
 // ---------- host ----------
@@ -201,6 +203,7 @@ on('#prev', () => draw.move(-1)); on('#next', () => draw.move(1)); on('#go', () 
 on('#out', () => { if (me.solo) home(); else ask('', [['brush', 'Keep drawing', null, true], ['home', 'Leave', () => { cleanUrl(); home(); }]]); });
 on('#again', () => { show('draw'); draw.openPick(); }); on('#mhome', home);
 $('#m').addEventListener('pointerdown', (e) => { if (!mine) return; if (me.solo) { mine.tap(e.clientX, e.clientY); return; } if (me.out && me.out.body) setOff(e.clientX < innerWidth / 2 ? -1 : 1, (e.clientY / innerHeight) * mine.h); });
+on('#note', () => { me.music = !me.music; music(); });
 on('#bubble', () => { if (draw.state === 'paint' && draw.touched) draw.release(); else offerMove(); });
 on('#start', start); on('#hshare', () => share(roomUrl(host.code))); on('#showqr', () => { host.started = false; document.body.classList.remove('started'); });
 on('#change', () => { places($('#move .places'), (h) => { $('#move').hidden = true; if (h !== host.stage.hab) { wait(true); host.net.send({ t: 'hab', hab: h }); setTimeout(() => { if (host.stage && host.stage.hab !== h) { wait(false); toast('wifi'); } }, 7000); } }, host.stage.hab); $('#move').hidden = false; }); on('#move .close', () => { $('#move').hidden = true; });
@@ -209,11 +212,19 @@ $('#s').addEventListener('pointerdown', (e) => { if (host.stage && host.started)
 
 // ---------- loop ----------
 let rz = 0; addEventListener('resize', () => { clearTimeout(rz); fit(); rz = setTimeout(() => { fit(); if (host.stage) host.stage.resize(); if (mine && page === 'mine') mine.resize(); }, 180); });
+// A slower tablet keeps a smooth picture: if frames stay long, draw fewer pixels (never because of one hiccup).
+const pace = { sum: 0, n: 0, skip: 90 };
+function adapt(st, ms) {
+  if (pace.st !== st || ms > 400) { pace.st = st; pace.skip = 90; pace.sum = pace.n = 0; return; }
+  if (pace.skip > 0) { pace.skip--; return; } pace.sum += ms; if (++pace.n < 90) return;
+  const avg = pace.sum / pace.n; pace.sum = pace.n = 0; if (avg > 30 && st.maxPx > 5e5) { st.maxPx = Math.max(5e5, Math.min(st.maxPx, st.w * st.h) * 0.66); st.resize(); pace.skip = 90; }
+}
 let last = performance.now();
 function frame(now) {
+  const ms = now - last;
   const dt = Math.max(0.2, Math.min(4, (now - last) / (1000 / 60))); last = now;
   try {
-    if (page === 'host' && host.stage) { host.stage.step(dt); host.stage.draw(); } else if (page === 'mine' && mine) { mine.step(dt); mine.draw(); if (!me.solo && me.out && me.out.off && me.out.body && me.out.body.gone) arrived(); }
+    if (page === 'host' && host.stage) { host.stage.step(dt); host.stage.draw(); adapt(host.stage, ms); } else if (page === 'mine' && mine) { mine.step(dt); mine.draw(); adapt(mine, ms); if (!me.solo && me.out && me.out.off && me.out.body && me.out.body.gone) arrived(); }
     else if (page === 'draw') { app.t += dt; ctx.imageSmoothingEnabled = false; draw.update(dt, input.drain()); draw.draw(ctx); } else input.drain();
   } catch (e) { console.error(e); }
   requestAnimationFrame(frame);

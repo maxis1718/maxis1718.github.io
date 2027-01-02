@@ -10,6 +10,7 @@ await h.goto(U); await s(1500); await shot(h, 'home'); await h.click('#tv'); awa
 const code = await h.evaluate(() => __dp.host.code); ok(/^[A-Z]{5}$/.test(code), 'room ' + code);
 const ps = []; for (let i = 0; i < 3; i++) { const p = await mk({ ...devices['iPhone 13'], defaultBrowserType: undefined }); ps.push(p); await p.goto(U + '?r=' + code); await p.waitForFunction(() => document.querySelector('#name').value); if (!i) { await s(700); await shot(p, 'join'); } await p.click('#join .main'); await p.waitForFunction(() => document.body.dataset.page === 'draw' && __dp.draw.state === 'pick'); }
 await s(500); ok((await h.textContent('#count')).trim() === '3', 'host counts 3 players'); await shot(h, 'lobby'); await shot(ps[0], 'pick');
+ok(await ps[1].evaluate(() => { const b = document.querySelector('#note'), a = b.classList.contains('off'); b.click(); const c = !b.classList.contains('off'); b.click(); return a && c; }), 'party phone: music off, can be switched on');
 const k0 = await ps[0].evaluate(() => __dp.draw.card(__dp.draw.at));
 await ps[0].evaluate(() => { const I = __dp.input; I.push({ t: 'down', id: 1, x: 200, y: 200 }); I.push({ t: 'move', id: 1, x: 80, y: 200 }); I.push({ t: 'up', id: 1, x: 80, y: 200 }); }); await s(500);
 ok(await ps[0].evaluate((k) => __dp.draw.at === 1 && __dp.draw.card(1) !== k, k0), 'swipe shows another friend');

@@ -78,9 +78,11 @@ export class Beast {
     // fields read by the shared pose()
     Object.assign(this, { t: rr(0, 500), g: 0, u: 1, vx: 0, vy: 0, rot: 0, jump: 0, sq: 0, happy: 0, spin: 0, loop: 0, greet: 0, moving: 0, state: 'go', ground: this.floor });
     this.turn = Math.random() < 0.5 ? 1 : -1; this.face = this.turn; this.wait = 0; this.blink = rr(60, 200); this.v = 0; this.trail = 0;
-    if (fresh) { const s = o.side === -1 || o.side === 1 ? o.side : Math.random() < 0.5 ? -1 : 1; this.d = mv === 'drive' && W.S.lanes ? W.S.lanes[0] : rr(1.35, 2.1); this.x = s * (W.vis(this.d) + this.size * 0.7); this.y = this.floor ? 0 : this.freeY(this.d, 0.5); this.goal(rr(-0.35, 0.35) * W.vis(1.7), mv === 'drive' ? this.d : rr(1.35, 2)); this.turn = this.face = -s; }
-    else { const p = this.openSpot(); this.x = p.x; this.d = p.d; this.y = p.y; this.next(); }
+    if (fresh) { const s = o.side === -1 || o.side === 1 ? o.side : Math.random() < 0.5 ? -1 : 1; this.d = mv === 'drive' && W.S.lanes ? this.take(s > 0 ? 2 : Math.random() < 0.5 ? 0 : 1) : rr(1.35, 2.1); this.x = s * (W.vis(this.d) + this.size * 0.7); this.y = this.floor ? 0 : this.freeY(this.d, 0.5); this.goal(rr(-0.35, 0.35) * W.vis(1.7), mv === 'drive' ? this.d : rr(1.35, 2)); this.turn = this.face = -s; }
+    else { if (mv === 'drive' && W.S.lanes) this.take(); const p = this.openSpot(); this.x = p.x; this.d = p.d; this.y = p.y; this.next(); }
   }
+  /** choose a traffic lane (the emptiest when none is named): 0, 1 run with the town, 2 comes the other way */
+  take(i) { const W = this.W, L = W.S.lanes, n = L.map((_, k) => W.beasts.filter((o) => o !== this && o.lane === k && !o.leaving).length + k * 0.3); this.lane = i ?? n.indexOf(Math.min(...n)); this.lock = this.lane === 2 ? -1 : 1; this.d = L[this.lane]; return this.d; }
   freeY(d, k = Math.random()) { const W = this.W, top = W.topY(d) - this.size * 0.75, lo = this.size * 0.55 + (this.mv === 'glide' && !W.S.noGround ? 0.45 * top : 0); return lo + Math.max(0, top - lo) * clamp(k, 0.04, 0.96); }
   /** of several random places take the one farthest (on screen) from everybody else's place and plan */
   openSpot() {
@@ -89,29 +91,33 @@ export class Beast {
     let near = 0, all = 0; for (const o of W.beasts) if (o !== this && !o.leaving) { all++; if ((o.td ?? o.d) < 2.15) near++; }
     const u = Math.random(), L = W.S.lanes, drive = L && this.mv === 'drive', band = near < all * (drive ? 0.42 : 0.55) || u < (drive ? 0.1 : 0.25) ? 0 : u < (drive ? 0.55 : 0.72) ? 1 : 2, [d0, d1] = [[1.25, 2.1], [2.1, 3.2], [3.2, W.far]][band];
     for (let i = 0; i < 16; i++) {
-      const d = drive ? L[band] * rr(0.95, 1.06) : rr(d0, d1), x = rr(-0.84, 0.84) * W.vis(d), y = this.floor ? 0 : this.freeY(d), a = W.screen(x, d, y);
+      const d = drive ? this.d : Math.min(W.far, rr(d0, d1)), x = rr(-0.84, 0.84) * W.vis(d), y = this.floor ? 0 : this.freeY(d), a = W.screen(x, d, y);
       let s = 1e9; for (const o of W.beasts) { if (o === this || o.leaving) continue; for (const q of [W.screen(o.x, o.d, o.y), W.screen(o.tx ?? o.x, o.td ?? o.d, o.ty ?? o.y)]) s = Math.min(s, Math.hypot(a.x - q.x, a.y - q.y) / ((this.size / d + o.size / o.d) * W.U)); }
       if (s > bs) { bs = s; best = { x, d, y }; }
     }
     return best;
   }
   goal(x, d, y, next) { this.tx = x; this.td = d; this.ty = this.floor ? 0 : y ?? this.freeY(d); this.then = next || null; this.life = 2400; }
-  /** along the street, and round the corner at the avenue when the other street is meant */
-  drive(x, d) { const X = this.W.avenue; if (Math.abs(d - this.d) < 0.35) this.goal(x, d); else this.goal(X, this.d, 0, () => this.goal(X, d, 0, () => this.goal(x, d))); }
+  /** in traffic: drift forward and back in the lane, drop off an edge now and then and come back; oncoming cars pass through */
+  drive() {
+    const W = this.W, out = () => W.vis(this.d) + this.size * 0.75, back = (s) => { this.wait = rr(20, 110); this.take(); const q = this.lock < 0 ? 1 : s; this.x = q * out(); this.goal(this.lock < 0 ? rr(-0.2, 0.6) * W.vis(this.d) : this.openSpot().x, this.d); };
+    if (this.lock < 0) this.goal(-out(), this.d, 0, () => back(1)); else if (Math.random() < 0.16) { const s = Math.random() < 0.6 ? 1 : -1; this.goal(s * out(), this.d, 0, () => back(-s)); } else this.goal(this.openSpot().x, this.d);
+  }
   next() {
     const W = this.W, k = Math.random();
     if (this.then) { const f = this.then; this.then = null; f(); return; }
-    if (this.mv === 'drive' && W.S.lanes) { if (k < 0.2) { const s = this.x > 0 ? 1 : -1; this.goal(s * (W.vis(this.d) + this.size * 0.7), this.d, 0, () => { this.wait = rr(30, 120); const p = this.openSpot(); this.drive(p.x, p.d); }); } else { const p = this.openSpot(); this.drive(p.x, p.d); } return; }
+    if (this.lock) { this.drive(); return; }
     if (k < 0.13) { // wander off past the edge, then come back from there
-      const d = rr(1.5, 4.2), s = this.x > 0 ? 1 : -1, out = W.vis(d) + this.size * rr(0.55, 1); this.goal(s * out, d, undefined, () => { this.wait = rr(30, 120); const p = this.openSpot(); this.goal(p.x, p.d, p.y); }); return;
+      const d = Math.min(W.far, rr(1.5, 4.2)), s = this.x > 0 ? 1 : -1, out = W.vis(d) + this.size * rr(0.55, 1); this.goal(s * out, d, undefined, () => { this.wait = rr(30, 120); const p = this.openSpot(); this.goal(p.x, p.d, p.y); }); return;
     }
     if (k < 0.22) { this.goal(rr(-0.7, 0.7) * W.vis(W.far), W.far * rr(0.88, 1)); return; } // far, far away
     if (k < 0.42 && W.gate && !this.floor && this.size < 0.5 * W.fitA) { // through the cave
       const q = W.gate, s = this.x < q.x ? -1 : 1; this.goal(q.x - s * 0.02, q.d + 0.9, q.y * 1.6, () => this.goal(q.x, q.d, q.y, () => { this.wait = rr(40, 130); this.goal(q.x + rr(-0.1, 0.1), q.d - 1, q.y * 1.1); })); return;
     }
+    if (this.key === 'plane' && Math.random() < 0.4) this.loop = 1;
     const p = this.openSpot(); this.goal(p.x, p.d, p.y);
   }
-  leave() { if (this.leaving) return; this.leaving = 1; this.wait = 0; const d = clamp(this.d, 1.4, 3.2), s = this.x >= 0 ? 1 : -1; this.goal(s * (this.W.vis(d) + this.size * 1.4), d, this.y); }
+  leave() { if (this.leaving) return; this.leaving = 1; this.wait = 0; const d = this.lock ? this.d : Math.min(this.W.far, clamp(this.d, 1.4, 3.2)), s = this.lock || (this.x >= 0 ? 1 : -1); this.goal(s * (this.W.vis(d) + this.size * 1.4), d, this.y); }
   poke() { this.happy = 50; if (!this.floor) this.spin = 1; this.wait = 0; }
   update(dt) {
     const W = this.W, mv = this.mv; this.t += dt; this.happy = Math.max(0, this.happy - dt); if (this.spin > 0) this.spin = Math.max(0, this.spin - dt / 45); this.sq *= Math.pow(0.85, dt);
@@ -123,20 +129,21 @@ export class Beast {
     else if (L < 0.05 || this.life < 0) { if (this.leaving) { this.gone = true; return; } this.wait = Math.random() < 0.55 ? rr(40, 200) : 0; this.next(); }
     else want = 1;
     if (mv === 'jet') want *= Math.sin(this.t * 0.05) > 0.35 ? 2.3 : 0.45;
+    if (this.loop > 0) this.loop = Math.max(0, this.loop - dt / 110);
     if (mv === 'hop') { if (this.jump > 0) { this.jump -= dt / 28; if (this.jump <= 0) { this.jump = 0; this.sq = 1; this.rest = rr(6, 26); } } else if (want && (this.rest = (this.rest || 0) - dt) <= 0) { this.jump = 1; this.sq = -0.6; } want = this.jump > 0 ? 1.7 : 0; }
     this.v += (want - this.v) * (mv === 'hop' ? 0.5 : 0.045) * dt;
-    const sp = (pace * this.v * dt) / Math.max(L, 1e-4); this.roll += (pace * this.v * dt) / (this.size * 0.11); this.x += dx * sp; this.d += (dd / 0.55) * sp; this.y += dy * sp;
+    const sp = (pace * this.v * dt) / Math.max(L, 1e-4); this.roll += this.lock ? Math.max(0.2 * W.pan * this.d, W.pan * this.d + dx * sp * this.lock) * dt / (this.size * 0.11) : (pace * this.v * dt) / (this.size * 0.11); this.x += dx * sp; this.d += (dd / 0.55) * sp; this.y += dy * sp;
     // keep a little room from the others
-    if (!this.leaving) for (const o of W.beasts) { if (o === this || o.leaving || Math.abs(o.d - this.d) > 0.9) continue; const ax = this.x - o.x, ay = this.floor ? 0 : this.y - o.y, q = Math.hypot(ax, ay) || 0.01, near = (this.size + o.size) * 0.62; if (q < near) { const f = (1 - q / near) * (mv === 'drive' ? 0.014 : 0.0026) * dt; this.x += (ax / q) * f || f; if (mv === 'drive') continue; if (!this.floor) this.y = Math.max(this.size * 0.5, this.y + (ay / q) * f); this.d = clamp(this.d + (this.d >= o.d ? 1 : -1) * f, 1.1, W.far + 0.3); } }
+    if (!this.leaving) for (const o of W.beasts) { if (o === this || o.leaving || Math.abs(o.d - this.d) > (this.lock ? 0.1 : 0.9)) continue; const ax = this.x - o.x, ay = this.floor ? 0 : this.y - o.y, q = Math.hypot(ax, ay) || 0.01, near = (this.size + o.size) * 0.62; if (q < near) { const f = (1 - q / near) * (mv === 'drive' ? 0.014 : 0.0026) * dt; this.x += (ax / q) * f || f; if (mv === 'drive') continue; if (!this.floor) this.y = Math.max(this.size * 0.5, this.y + (ay / q) * f); this.d = clamp(this.d + (this.d >= o.d ? 1 : -1) * f, 1.1, W.far + 0.3); } }
     this.moving = this.v > 0.12 ? 1 : 0;
     const side = dx / Math.max(L, 1e-4); if (!this.def.front && Math.abs(side) > 0.16 && want) this.face = side > 0 ? 1 : -1;
-    this.turn += (this.face - this.turn) * 0.075 * dt; if (Math.abs(this.turn) < 0.14) this.turn = 0.14 * (this.face || 1);
+    if (this.lock) this.face = this.lock; this.turn += (this.face - this.turn) * 0.075 * dt; if (Math.abs(this.turn) < 0.45) this.turn = 0.45 * (this.face || 1); // never a paper-thin sliver: jump through the edge-on part
     this.away = lerp(this.away || 0, Math.min(1, Math.abs(dd) / Math.max(Math.hypot(dx, dd), 1e-4)) * this.moving, 0.03 * dt);
     this.g += dt * (mv === 'swim' ? 0.05 + 0.09 * this.v : mv === 'walk' ? 0.16 * this.v / this.def.size ** 0.5 : 0.11 * this.v);
     const tilt = this.floor ? 0 : clamp(-dy / Math.max(Math.hypot(dx, dy), 0.05), -1, 1) * 0.32 * this.v; this.rot += ((mv === 'jet' ? clamp(side, -1, 1) * 0.25 * this.v : tilt) - this.rot) * 0.03 * dt;
   }
   draw(g) {
-    const W = this.W, s = W.screen(this.x, this.d, this.y), px = (this.size * W.U) / this.d; if (s.x < -px * 1.5 || s.x > W.w + px * 1.5) return;
+    const W = this.W, s = W.screen(this.x, this.d, this.y), px = (this.size * W.U) / this.d; if (this.loop > 0) { const a = (1 - this.loop) * TAU; s.x += Math.sin(a) * px * 0.55 * this.face; s.y -= (1 - Math.cos(a)) * px * 0.55; } if (s.x < -px * 1.5 || s.x > W.w + px * 1.5) return;
     const k = px / (100 * K), { P, base } = pose(this, this.rig), b = this.rig.box;
     if (VEHICLES[this.key]) this.rig.parts.forEach((p, i) => { const q = P[i], t = this.t; switch (p.pd.role) { case 'wheel': q.rot = this.roll; break; case 'body': q.dy = this.mv === 'drive' ? Math.sin(t * 0.3) * 0.9 * (0.3 + this.v) : 0; break; case 'boom': q.rot = Math.sin(t * 0.03) * 0.16 - 0.06; break; case 'stick': q.rot = Math.sin(t * 0.03 + 1.1) * 0.24; break; case 'bucket': q.rot = Math.sin(t * 0.03 + 2.2) * 0.4; break; case 'flame': q.sx = 0.8 + 0.22 * Math.sin(t * 0.9) * Math.sin(t * 0.37) + 0.3 * this.v; break; case 'dish': q.rot = Math.sin(t * 0.025) * 0.3; break; case 'prop': q.sy = Math.cos(t * 0.9); break; case 'ladder': q.rot = -Math.max(0, Math.sin(t * 0.012)) * 0.22 - (this.happy > 0 ? 0.2 : 0); } });
     const near = 1 - this.away * 0.24, sx = (this.def.front ? 1 : this.turn) * near, bob = this.floor ? 0 : Math.sin(this.t * 0.035) * px * 0.025;

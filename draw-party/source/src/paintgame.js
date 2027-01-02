@@ -5,6 +5,7 @@ import { FRIENDS } from './world/beast.js';
 
 const R = Math.round, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const TINT = { sea: ['#d3f1fb', '#a9dcf3'], savanna: ['#fff1cf', '#fbdba0'], city: ['#dcefff', '#cdebc4'], space: ['#ded6ff', '#b9b4f2'] };
 const NOBADGE = { hidden: true, input: (e) => e, update() {}, draw() {} };
 
 export class PaintGame extends ZooGame {
@@ -51,13 +52,11 @@ export class PaintGame extends ZooGame {
     if (this.state === 'paint' || this.state === 'alive') this.updatePaint(dt);
     this.fx.update(dt);
   }
-  paper(ctx) {
+  paper(ctx) { // calm page in the colours of the place
     const a = this.app, key = a.W + 'x' + a.H + this.hab;
     if (this.bgKey !== key) {
-      this.bgKey = key; const c = (this.bg = document.createElement('canvas')); c.width = a.W; c.height = a.H; const g = c.getContext('2d'), tint = { sea: '74,140,150', savanna: '196,120,60', city: '110,120,140' }[this.hab] || '110,120,120';
-      g.fillStyle = '#f7f0e1'; g.fillRect(0, 0, a.W, a.H);
-      for (let i = 0; i < 9; i++) { const x = a.W * Math.random(), y = a.H * (i % 2 ? 0.75 + Math.random() * 0.3 : Math.random() * 0.3), r = Math.max(a.W, a.H) * (0.12 + Math.random() * 0.22), q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, `rgba(${tint},.15)`); q.addColorStop(0.75, `rgba(${tint},.07)`); q.addColorStop(0.82, `rgba(${tint},.1)`); q.addColorStop(1, `rgba(${tint},0)`); g.fillStyle = q; g.fillRect(0, 0, a.W, a.H); }
-      for (let i = 0; i < a.W * a.H * 0.012; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(120,90,50,.07)' : 'rgba(255,255,255,.35)'; g.fillRect((Math.random() * a.W) | 0, (Math.random() * a.H) | 0, 1 + ((Math.random() * 3) | 0), 1); }
+      this.bgKey = key; const c = (this.bg = document.createElement('canvas')); c.width = a.W; c.height = a.H; const g = c.getContext('2d'), [top, bot] = TINT[this.hab] || TINT.sea, q = g.createLinearGradient(0, 0, 0, a.H);
+      q.addColorStop(0, top); q.addColorStop(1, bot); g.fillStyle = q; g.fillRect(0, 0, a.W, a.H); document.body.style.background = `linear-gradient(${top},${bot})`; const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = top;
     }
     ctx.drawImage(this.bg, 0, 0);
   }
@@ -66,10 +65,10 @@ export class PaintGame extends ZooGame {
     if (this.state === 'pick') {
       const top = a.safeTop, bot = H - this.app.footer, h = bot - top;
       for (let k = -1; k <= 1; k++) {
-        const i = this.at + k; if (i < 0) continue; const c = this.line(this.card(i)), z = clamp(Math.floor(Math.min((W * 0.8) / c.width, (h * 0.9) / c.height) * 2) / 2, 1, 6), x = W / 2 + k * W + this.slideX, w = c.width * z, hh = c.height * z;
-        if (x + w / 2 < 0 || x - w / 2 > W) continue; const bob = Math.sin(this.t / 22) * 3, y = top + h / 2;
+        const i = this.at + k; if (i < 0) continue; const c = this.line(this.card(i)), z = clamp(Math.floor(Math.min((W * 0.94) / c.width, (h * 0.94) / c.height)), 1, 6), x = W / 2 + k * W + this.slideX, w = c.width * z, hh = c.height * z;
+        if (x + w / 2 < 0 || x - w / 2 > W) continue; const y = top + h / 2;
         ctx.globalAlpha = 0.13; ctx.fillStyle = '#2b2622'; ctx.beginPath(); ctx.ellipse(x, y + hh / 2 + 5, w * 0.34, 5, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
-        ctx.save(); ctx.translate(R(x), R(y + bob)); ctx.rotate(Math.sin(this.t / 30) * 0.025 + clamp(this.slideX / W, -1, 1) * -0.12); ctx.drawImage(c, -w / 2, -hh / 2, w, hh); ctx.restore();
+        ctx.drawImage(c, R(x - w / 2), R(y - hh / 2), w, hh); // pixel art: stands still, whole pixels, never tilted (tilting makes lines crawl)
       }
     }
     if (this.state === 'paint') this.drawPaint(ctx);

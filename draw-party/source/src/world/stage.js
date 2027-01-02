@@ -22,16 +22,17 @@ export class Stage {
     const old = this.w ? this.w / (2 * this.U) : 0;
     this.c.width = w; this.c.height = h; this.w = w; this.h = h;
     this.fit = 1; this.U = Math.max(w, h * 0.92) * 0.5; if (w < h) this.fit = 0.86; this.fitA = w < h ? 1.12 : 1; // portrait: a bit smaller, same world
-    this.hz = h * this.S.hz; this.gh = h * 1.02 - this.hz; this.pad = Math.ceil(this.U * 0.14);
+    this.hz = h * this.S.hz; this.gh = this.S.gh ? h * this.S.gh : h * 1.02 - this.hz; this.pan = this.S.side ? (this.S.side * w) / this.U : 0; // side-scroller: world units the town slides by per step
+    this.pad = Math.ceil(this.U * 0.14);
     const sd = this.seed; this.avenue = this.S.avenue ? this.S.avenue(sd) : 0;
-    this.back = this.S.back(w + this.pad, h, this.hz, rng(sd ^ 11)); this.ground = this.S.noGround ? null : this.S.ground(w + this.pad * 2, Math.ceil(this.gh), this, rng(sd ^ 22));
+    this.back = this.S.back(w + this.pad, h, this.hz, rng(sd ^ 11)); this.ground = !this.S.ground ? null : this.S.ground(w + this.pad * 2, Math.ceil(this.gh), this, rng(sd ^ 22));
     const world = this.S.build(sd ^ 33, this); this.gate = world.gate; this.props = world.props.sort((a, b) => b.d - a.d); this.air = this.S.init(w, h, rng(sd ^ 44));
     this.shadow = mk(128, 64); { const g = this.shadow.getContext('2d'); g.setTransform(1, 0, 0, 0.5, 0, 0); g.fillStyle = rad(g, 64, 64, 64, [[0, 'rgba(40,20,50,.5)'], [0.5, 'rgba(40,20,50,.28)'], [1, 'rgba(40,20,50,0)']]); g.fillRect(0, 0, 128, 128); }
     this.vig = mk(w / 4, h / 4); { const g = this.vig.getContext('2d'), W = w / 4, H = h / 4, [c, a] = this.S.vig; g.fillStyle = rad(g, W / 2, H * 0.46, Math.hypot(W, H) * 0.6, [[0.58, `rgba(${c},0)`], [1, `rgba(${c},${a})`]]); g.fillRect(0, 0, W, H); }
-    this.fogs = this.S.noGround ? [] : SLICES.map((d) => { const c = mk(4, h / 4), g = c.getContext('2d'), y = (this.hz + this.gh / d) / h, a = this.S.fogA; g.fillStyle = lin(g, 0, 0, 0, h / 4, [[0, `rgba(${this.S.fog},${a * 0.15})`], [Math.max(0.01, y - 0.34), `rgba(${this.S.fog},${a * 0.4})`], [Math.max(0.02, y - 0.06), `rgba(${this.S.fog},${a})`], [Math.min(1, y + 0.03), `rgba(${this.S.fog},0)`]]); g.fillRect(0, 0, 4, h / 4); return c; });
+    this.fogs = this.S.noGround || this.S.side ? [] : SLICES.map((d) => { const c = mk(4, h / 4), g = c.getContext('2d'), y = (this.hz + this.gh / d) / h, a = this.S.fogA; g.fillStyle = lin(g, 0, 0, 0, h / 4, [[0, `rgba(${this.S.fog},${a * 0.15})`], [Math.max(0.01, y - 0.34), `rgba(${this.S.fog},${a * 0.4})`], [Math.max(0.02, y - 0.06), `rgba(${this.S.fog},${a})`], [Math.min(1, y + 0.03), `rgba(${this.S.fog},0)`]]); g.fillRect(0, 0, 4, h / 4); return c; });
     if (old) { const k = this.w / (2 * this.U) / old; for (const b of this.beasts) { b.W = this; b.x *= k; b.size = this.sizeOf(b.def); b.wait = 0; b.then = null; if (!b.floor) b.y = clamp(b.y, 0, this.topY(b.d)); if (b.leaving) { b.leaving = 0; b.leave(); } else b.next(); } }
   }
-  sizeOf(def) { return (0.55 + 0.45 * def.size) * 0.43 * this.fitA; }
+  sizeOf(def) { return (0.55 + 0.45 * def.size) * (this.S.side ? 0.36 : 0.43) * this.fitA; }
   get vis() { return (d) => this.visAt(d); }
   get scatter() { return (...a) => this.scatterIn(...a); }
   visAt(d) { return (this.w / (2 * this.U)) * d; }
@@ -58,13 +59,14 @@ export class Stage {
   tap(cx, cy) { const r = this.c.getBoundingClientRect(), x = ((cx - r.left) / r.width) * this.w, y = ((cy - r.top) / r.height) * this.h; let best = null; for (const b of this.beasts) if (b.at && Math.hypot(b.at.x - x, b.at.y - y) < b.at.r + 12 && (!best || b.d < best.d)) best = b; if (best) { best.poke(); this.sfx('critter', { v: best.def.voice }); } return best; }
   // ---------- frame ----------
   step(dt) {
-    this.t += dt; this.cam = Math.sin(this.t * 0.0036) * 0.085 + Math.sin(this.t * 0.0013) * 0.035; this.cool -= dt;
+    this.t += dt; this.cam = Math.sin(this.t * 0.0036) * 0.085 + Math.sin(this.t * 0.0013) * 0.035; if (this.S.side) this.cam = 0; this.cool -= dt;
     if (this.queue.length && !this.busy && this.cool <= 0) this.admit();
     for (const b of this.beasts) b.update(dt); if (this.beasts.some((b) => b.gone)) this.beasts = this.beasts.filter((b) => !b.gone);
   }
   draw() {
     const g = this.g, { w, h, hz, gh, U, t } = this, cam = this.cam || 0; g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = true;
-    g.drawImage(this.back, -this.pad / 2 - (cam * U) / 14, 0); this.S.behind(g, w, h, t, this.air);
+    g.drawImage(this.back, -this.pad / 2 - (cam * U) / 14, 0); this.S.behind(g, w, h, t, this.air, -this.pad / 2 - (cam * U) / 14); // last: how far the back canvas is shifted
+   
     const N = this.ground ? 44 : 0; for (let i = 0; i < N; i++) { const y0 = Math.floor((gh * i * i) / (N * N)), y1 = Math.ceil((gh * (i + 1) * (i + 1)) / (N * N)); if (y1 <= y0) continue; const d = gh / ((y0 + y1) / 2); g.drawImage(this.ground, 0, y0, this.ground.width, y1 - y0, -this.pad - (cam * U) / d, hz + y0, this.ground.width, y1 - y0); }
     if (this.S.onGround) this.S.onGround(g, this, this.air);
     const list = this.beasts.slice().sort((a, b) => b.d - a.d); let p = 0, q = 0, f = 0; const P = this.props; if (this.S.tick) { this.S.tick(this, P, t); P.sort((a, b) => b.d - a.d); }
