@@ -4,7 +4,7 @@ import { createInput } from '../../../poke-park/source/src/core/input.js';
 import { createAudio } from '../../../poke-park/source/src/audio/engine.js';
 import { PaintGame } from './paintgame.js';
 import { Stage, WORLDS } from './world/stage.js';
-import { nickname } from './world/beast.js';
+import { nickname, bake, Beast } from './world/beast.js';
 import { createRoom, roomInfo, connect } from './net.js';
 
 const $ = (s) => document.querySelector(s);
@@ -33,13 +33,13 @@ function toast(ic, text) { const t = $('#toast'); t.innerHTML = ICON[ic] || ''; 
 const svg = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
 const ICON = {
   brush: svg('<path d="M4 20c3 0 5-1 5-4a3 3 0 00-3-2c-2 0-2 2-2 6zM9 14L19 3l2 2-10 11"/>'), go: svg('<path d="M4 12h15M13 6l6 6-6 6"/>'), home: svg('<path d="M4 11l8-7 8 7M6 10v9h12v-9"/>'),
-  again: svg('<path d="M20 12a8 8 0 11-2.5-5.8M20 3v5h-5"/>'), moon: svg('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M14.5 14.6a3.4 3.4 0 01-4-5 3.5 3.5 0 104 5z"/>'),
-  wifi: svg('<path d="M3 9.5a13 13 0 0118 0M6.3 13a8.3 8.3 0 0111.4 0M9.5 16.4a3.8 3.8 0 015 0M4 20L20 4"/>'), tv: svg('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M8 3l4 3 4-3M8.5 12l2.5 2.5 4.5-5"/>'), full: svg('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M9 9.5l6 5M15 9.5l-6 5"/>'),
+  again: svg('<path d="M20 12a8 8 0 11-2.5-5.8M20 3v5h-5"/>'),
+  wifi: svg('<path d="M3 9.5a13 13 0 0118 0M6.3 13a8.3 8.3 0 0111.4 0M9.5 16.4a3.8 3.8 0 015 0M4 20L20 4"/>'),
 };
-/** one question card. pic = a place, or an icon name. buttons = [[icon, label, fn, primary, words]]; words = show the label */
-function ask(title, buttons, pic) {
-  const c = $('#ask'), h = c.querySelector('h2'), th = c.querySelector('.pic'); h.textContent = title; h.hidden = !title; th.replaceChildren(); th.hidden = !pic; th.className = 'pic' + (ICON[pic] ? ' sym' : '');
-  if (ICON[pic]) th.innerHTML = ICON[pic]; else if (pic) th.append(thumb(pic));
+/** A question. pic = a place: a round window into it (night = the party went to sleep). buttons = [[icon, label, fn, primary, words]] */
+function ask(title, buttons, pic, night) {
+  const c = $('#ask'), h = c.querySelector('h2'), th = c.querySelector('.pic'); h.textContent = title; h.hidden = !title; th.replaceChildren(); th.hidden = !pic; th.className = 'pic' + (night ? ' night' : '') + (ICON[pic] ? ' sym' : ''); c.classList.toggle('window', !!pic && !ICON[pic]);
+  if (ICON[pic]) th.innerHTML = ICON[pic]; else if (pic) th.append(thumb(pic)); if (night) th.insertAdjacentHTML('beforeend', '<svg class="moon" viewBox="0 0 100 100"><path d="M66 62A27 27 0 0140 24a29 29 0 1034 34 27 27 0 01-8 4z" fill="#ffe9a8"/><g fill="#fff"><circle cx="72" cy="24" r="2"/><circle cx="84" cy="42" r="1.500"/><circle cx="24" cy="20" r="1.700"/><circle cx="60" cy="12" r="1.300"/></g></svg>');
   c.querySelector('.row').replaceChildren(...buttons.map(([ic, label, fn, main, words]) => { const b = el('button', (main ? 'main ' : '') + (words ? 'words' : 'big')); b.setAttribute('aria-label', label); if (words) b.textContent = label; else b.innerHTML = ICON[ic]; b.onclick = () => { c.hidden = true; fn && fn(); }; return b; })); c.hidden = false;
 }
 const thumbs = new Map();
@@ -62,8 +62,8 @@ const canvas = $('#c'), ctx = canvas.getContext('2d', { alpha: false });
 const app = { W: 0, H: 0, S: 1, t: 0, audio, store, sfx, bgm() {}, go() {}, chrome: { home: { x: 4, y: 4, w: 26, h: 26 }, mute: { x: 0, y: 4, w: 26, h: 26 } }, safeTop: 34, footer: 70 };
 const draw = new PaintGame(app, {
   state: (s) => { document.body.dataset.draw = s; if (s === 'pick') offerMove(); },
-  sent: (id, o) => { if (me.solo) { me.mine.push({ id, o }); } else { me.net && me.net.draw(id, o); } },
-  flown: () => { if (me.solo) openMine(); else { const ok = me.up; toast(ok ? 'tv' : 'wifi'); sfx('cheer'); setTimeout(() => { if (page === 'draw' && draw.state === 'gone') draw.openPick(); }, 1300); } },
+  sent: (id, o) => { me.out = { id, o, body: null, baking: bake(o) }; if (me.solo) me.mine.push({ id, o }); },
+  flown: () => openMine(),
 });
 const input = createInput(canvas, (cx, cy) => { const r = canvas.getBoundingClientRect(); return { x: ((cx - r.left) / r.width) * app.W, y: ((cy - r.top) / r.height) * app.H }; }, () => {});
 function fit() {
@@ -76,49 +76,69 @@ function fit() {
 // ---------- player ----------
 const me = { solo: true, hab: null, mine: [], net: null, up: false, seed: 0, next: null };
 let mine = null; // the phone's own little world (drawing alone)
-function enterDraw(hab) { me.hab = hab; show('draw'); document.body.classList.toggle('solo', me.solo); $('#online').hidden = true; draw.begin(hab); }
+function enterDraw(hab) { me.hab = hab; me.out = null; bubble(null); show('draw'); document.body.classList.toggle('solo', me.solo); $('#online').hidden = true; draw.begin(hab); }
 function startSolo(hab) { me.solo = true; me.mine = []; me.seed = seed(); bgm(WORLDS[hab].bgm); enterDraw(hab); }
-function openMine() { // my own animals, in my own place, on this phone
-  show('mine'); bgm(WORLDS[me.hab].bgm);
-  if (!mine || mine.key !== me.hab + me.seed) { if (mine) mine.stop(); mine = new Stage($('#m'), me.hab, me.seed, { maxPx: 1.1e6, sfx }); mine.key = me.hab + me.seed; mine.restore(me.mine.slice(0, -1).map((d) => ({ ...d }))); }
-  mine.resize(); const last = me.mine.at(-1); if (last) mine.add(last.id, last.o);
+function world(hab) { // the phone's window into a place; built once, reused
+  const key = hab + me.seed; if (mine && mine.key === key) return mine; if (mine) mine.stop();
+  mine = new Stage($('#m'), hab, me.seed, { maxPx: 1.1e6, sfx }); mine.key = key; if (me.solo) mine.restore(me.mine.filter((d) => !me.out || d.id !== me.out.id)); return mine;
+}
+// The finished animal wakes up in its place on this phone. Alone: it stays and lives here. At a party: touch anywhere and it
+// sets off that way, out of the phone, and a moment later comes in over the edge of the big screen.
+async function openMine() {
+  const out = me.out; if (!me.solo && me.next) { me.hab = me.next; me.next = null; } // everybody moved on: it travels to the new place
+  bubble(null); show('mine'); document.body.classList.toggle('sending', !me.solo); const st = world(me.hab); st.resize(); $('#m').classList.remove('open'); void $('#m').offsetWidth; $('#m').classList.add('open');
+  if (me.solo) { bgm(WORLDS[me.hab].bgm); }
+  let b; try { b = new Beast(out.o, await out.baking, st); } catch (e) { console.error(e); me.solo ? 0 : setOff(1); return; }
+  if (page !== 'mine' || me.out !== out) return;
+  const d = 1.3; Object.assign(b, { x: 0, d, y: b.floor ? 0 : b.freeY(d, 0.42) }); Object.assign(b, { tx: 0, td: d, ty: b.y, wait: me.solo ? 70 : 1e9, then: null }); b.poke(); b.spin = 0; b.wait = me.solo ? 70 : 1e9;
+  if (!me.solo) st.beasts = []; st.beasts.push(b); out.body = b; sfx('critter', { v: b.def.voice }); if (!me.solo) out.auto = setTimeout(() => setOff(Math.random() < 0.5 ? -1 : 1), 9000);
+}
+function setOff(side, sy) {
+  const out = me.out; if (!out || out.off) return; out.off = true; clearTimeout(out.auto); document.body.classList.remove('sending'); sfx(WORLDS[me.hab].enter);
+  const b = out.body; if (b) { b.x = side * 0.002; b.wait = 0; b.leave(); if (sy != null && !b.floor) b.ty = Math.max(0.05, ((mine.groundY(b.td) - sy) * b.td) / mine.U); }
+  if (me.net) me.net.draw(out.id + (side > 0 ? '-L' : '-R'), out.o); else me.mine.push(out); // leaves by the right edge -> arrives from the left
+  if (!b) arrived();
+}
+function arrived() { me.out = null; show('draw'); sfx('twinkle'); draw.begin(me.hab); }
+/** A place to go next, floating by while a child is still colouring. Touching it takes the drawing along; nothing is lost. */
+function bubble(hab) {
+  const b = $('#bubble'); b.hidden = !hab; if (!hab) return; b.replaceChildren(thumb(hab)); const n = draw.L.next, k = app.S / (devicePixelRatio || 1); b.style.top = n.y * k - 14 + 'px'; b.classList.remove('in'); void b.offsetWidth; b.classList.add('in');
 }
 async function openJoin(code) {
   show('join'); wait(true); let info;
   try { info = await roomInfo(code); } catch (e) { wait(false); ask('', [['again', 'Try again', () => openJoin(code), true], ['brush', 'Draw on my own', () => { cleanUrl(); home(); }]], 'wifi'); return; }
   wait(false);
-  if (!info) { ask('', [['brush', 'Draw on my own', () => { cleanUrl(); home(); }, true]], 'moon'); return; }
+  if (!info) { ask('', [['brush', 'Draw on my own', () => { cleanUrl(); home(); }, true]], me.hab || 'sea', true); return; }
   me.code = code; me.hab = info.hab; $('#join .pic').replaceChildren(thumb(info.hab)); 
   let back = null; try { back = JSON.parse(store.get('me')); } catch (e) {}
   if (back && back.code === code) { me.pid = back.pid; me.name = back.name; join(); return; } // page was reloaded: go straight back in
   me.pid = uid(); $('#name').value = nickname(info.hab);
 }
 function join() {
-  me.solo = false; me.up = false; me.next = null; me.mine = []; wait(true); store.set('me', JSON.stringify({ code: me.code, pid: me.pid, name: me.name })); let first = true;
+  me.solo = false; me.up = false; me.next = null; me.mine = []; me.seed = seed(); wait(true); store.set('me', JSON.stringify({ code: me.code, pid: me.pid, name: me.name })); let first = true;
   if (me.net) me.net.close();
   me.net = connect(me.code, { role: 'player', pid: me.pid, name: me.name }, {
     up() { me.up = true; $('#online').hidden = true; },
     down() { me.up = false; if (!first) $('#online').hidden = false; },
-    gone() { me.net = null; wait(false); store.set('me', null); cleanUrl(); if (first) { ask('', [['brush', 'Draw on my own', home, true]], 'moon'); } else roomEnded(); },
+    gone() { me.net = null; wait(false); store.set('me', null); cleanUrl(); if (first) { ask('', [['brush', 'Draw on my own', home, true]], me.hab || 'sea', true); } else roomEnded(); },
     msg(d) {
       if (d.t === 'init') { if (first) { first = false; wait(false); enterDraw(d.hab); } else if (d.hab !== me.hab) moved(d.hab); else me.next = null; }
       if (d.t === 'hab') moved(d.hab);
-      if (d.t === 'nope' && d.why === 'full') toast('full');
-    },
+          },
   });
 }
-// The big screen went somewhere else. Nobody loses a drawing: finish it first if you like, it will still be sent.
+// The big screen went somewhere else. Choosing: one big window to step through. Colouring: a small one floats in, no interruption.
 function moved(hab) {
-  if (hab === me.hab) { me.next = null; $('#ask').hidden = true; return; }
-  me.next = hab; sfx('chime'); const go = () => { me.hab = hab; me.next = null; draw.begin(hab); };
-  if (draw.state === 'paint' && draw.touched) ask('', [['brush', 'Finish my drawing first', null, true], ['go', 'Go there now', go]], hab);
-  else if (draw.state === 'paint' || draw.state === 'pick') ask('', [['go', 'Go there', go, true]], hab);
+  if (hab === me.hab) { me.next = null; $('#ask').hidden = true; bubble(null); return; }
+  me.next = hab; sfx('chime');
+  if (draw.state === 'pick' && page === 'draw') ask('', [['go', 'Go there', () => offerMove(), true]], hab); else if (draw.state === 'paint') bubble(hab);
 }
-function offerMove() { if (me.next && !me.solo) { const h = me.next; me.next = null; me.hab = h; draw.begin(h); } }
+function offerMove() { if (me.next && !me.solo) { const h = me.next; me.next = null; me.hab = h; bubble(null); $('#ask').hidden = true; draw.begin(h); } }
 // The room is over. The page under the card is untouched: same drawing, same colours.
 function roomEnded() {
-  me.solo = true; me.up = false; me.next = null; me.seed = seed(); me.mine = []; $('#online').hidden = true; sfx('done');
-  ask('', [['brush', 'Keep drawing on my own', () => { document.body.classList.add('solo'); bgm(WORLDS[me.hab].bgm); if (draw.state === 'gone') draw.openPick(); }, true], ['home', 'Home', home]], 'moon');
+  const going = page === 'mine'; me.solo = true; me.up = false; me.next = null; me.mine = []; bubble(null); $('#online').hidden = true; sfx('done'); document.body.classList.remove('sending');
+  if (going && me.out) { clearTimeout(me.out.auto); if (me.out.body && !me.out.off) me.out.body.wait = 60; if (!me.out.off) me.mine.push(me.out); }
+  ask('', [['brush', 'Keep drawing on my own', () => { document.body.classList.add('solo'); bgm(WORLDS[me.hab].bgm); if (page === 'draw' && draw.state === 'gone') draw.openPick(); }, true], ['home', 'Home', home]], me.hab, true);
 }
 
 // ---------- host ----------
@@ -139,19 +159,20 @@ function enterHost(code, key) {
   $('#who').replaceChildren(); host.names = 0; let first = true;
   host.net = connect(code, { role: 'host', key }, {
     up() { $('#off').hidden = true; }, down() { if (!first) $('#off').hidden = false; },
-    gone() { store.set('host', null); wait(false); leaveHost(); toast('moon'); home(); },
+    gone() { store.set('host', null); wait(false); leaveHost(); home(); },
     msg(m) {
       if (m.t === 'init') {
         $('#who').replaceChildren(); host.names = 0; m.players.forEach((p) => addName(p));
-        if (first || host.stage.hab !== m.hab) setScene(m); else m.drawings.forEach((x) => host.stage.add(x.id, x.o)); // back online: catch up
+        if (first || host.stage.hab !== m.hab) setScene(m); else m.drawings.forEach((x) => host.stage.add(x.id, from(x))); // back online: catch up
         if (first) { first = false; show('host'); document.body.classList.remove('started'); wait(false); awake(); }
       }
       if (m.t === 'scene') { setScene(m); wait(false); }
       if (m.t === 'join') { addName(m.name); joined(m.name); }
-      if (m.t === 'draw') host.stage.add(m.id, m.o);
+      if (m.t === 'draw') host.stage.add(m.id, from(m));
     },
   });
 }
+const from = (m) => ({ ...m.o, side: m.id.endsWith('-L') ? -1 : m.id.endsWith('-R') ? 1 : 0 });
 function setScene(m) { if (host.stage) host.stage.stop(); document.body.dataset.page = 'host'; host.stage = new Stage($('#s'), m.hab, m.seed, { sfx }); host.stage.restore(m.drawings); bgm(WORLDS[m.hab].bgm); window.__stage = host.stage; }
 function addName(n) { host.names++; $('#who').append(el('span', '', n)); $('#count').textContent = host.names; }
 function joined(n) { sfx('pop'); const t = el('div', 'hello', n); $('#hellos').append(t); setTimeout(() => t.classList.add('bye'), 4200); setTimeout(() => t.remove(), 4800); }
@@ -178,7 +199,8 @@ $('#join form').addEventListener('submit', (e) => { e.preventDefault(); me.name 
 on('#prev', () => draw.move(-1)); on('#next', () => draw.move(1)); on('#go', () => draw.choose()); on('#pshare', () => share(roomUrl(me.code)));
 on('#out', () => { if (me.solo) home(); else ask('', [['brush', 'Keep drawing', null, true], ['home', 'Leave', () => { cleanUrl(); home(); }]]); });
 on('#again', () => { show('draw'); draw.openPick(); }); on('#mhome', home);
-$('#m').addEventListener('pointerdown', (e) => mine && mine.tap(e.clientX, e.clientY));
+$('#m').addEventListener('pointerdown', (e) => { if (!mine) return; if (me.solo) { mine.tap(e.clientX, e.clientY); return; } if (me.out && me.out.body) setOff(e.clientX < innerWidth / 2 ? -1 : 1, (e.clientY / innerHeight) * mine.h); });
+on('#bubble', () => { if (draw.state === 'paint' && draw.touched) draw.release(); else offerMove(); });
 on('#start', start); on('#hshare', () => share(roomUrl(host.code))); on('#showqr', () => { host.started = false; document.body.classList.remove('started'); });
 on('#change', () => { places($('#move .places'), (h) => { $('#move').hidden = true; if (h !== host.stage.hab) { wait(true); host.net.send({ t: 'hab', hab: h }); setTimeout(() => { if (host.stage && host.stage.hab !== h) { wait(false); toast('wifi'); } }, 7000); } }, host.stage.hab); $('#move').hidden = false; }); on('#move .close', () => { $('#move').hidden = true; });
 on('#end', () => ask('End the party?', [['', 'Keep playing', null, true, 1], ['', 'End', () => { if (!host.net || !$('#off').hidden) { toast('wifi'); return; } host.net.send({ t: 'end' }); store.set('host', null); setTimeout(() => { leaveHost(); home(); }, 300); }, false, 1]]));
@@ -190,7 +212,7 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.max(0.2, Math.min(4, (now - last) / (1000 / 60))); last = now;
   try {
-    if (page === 'host' && host.stage) { host.stage.step(dt); host.stage.draw(); } else if (page === 'mine' && mine) { mine.step(dt); mine.draw(); }
+    if (page === 'host' && host.stage) { host.stage.step(dt); host.stage.draw(); } else if (page === 'mine' && mine) { mine.step(dt); mine.draw(); if (!me.solo && me.out && me.out.off && me.out.body && me.out.body.gone) arrived(); }
     else if (page === 'draw') { app.t += dt; ctx.imageSmoothingEnabled = false; draw.update(dt, input.drain()); draw.draw(ctx); } else input.drain();
   } catch (e) { console.error(e); }
   requestAnimationFrame(frame);

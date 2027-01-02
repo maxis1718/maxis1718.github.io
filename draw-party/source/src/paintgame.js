@@ -18,7 +18,7 @@ export class PaintGame extends ZooGame {
   card(i) { while (this.deck.length <= i) { let s = shuffle(FRIENDS[this.hab]); if (this.deck.length && s[0] === this.deck.at(-1)) s.push(s.shift()); this.deck.push(...s); } return this.deck[i]; }
   openPick() { this.state = 'pick'; this.ptr = null; this.card(this.at); this.slideX = 0; this.vx = 0; this.on.state('pick'); }
   move(n) { if (this.state !== 'pick' || (n < 0 && !this.at)) { this.vx = 0; return; } this.at += n; this.slideX += n * this.app.W; this.app.sfx('flip'); }
-  choose() { if (this.state !== 'pick') return; this.app.sfx('select'); this.openPaint(this.card(this.at)); this.on.state('paint'); }
+  choose() { if (this.state !== 'pick') return; this.app.sfx('select'); this.openPaint(this.card(this.at));  this.on.state('paint'); }
   line(key) {
     const d = Math.min(this.level(), 3), k = key + d; let c = this.art.get(k);
     if (!c) { const rig = getRig(key, K_PAGE, d); c = flatten(rig, bakeBlank(rig)); this.art.set(k, c); } return c;
