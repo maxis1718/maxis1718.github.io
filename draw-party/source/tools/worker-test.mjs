@@ -7,7 +7,7 @@ ok((await fetch(A + '/rooms/ZZZZZ', { headers: H })).status === 404, 'unknown ro
 const r = await (await fetch(A + '/rooms', { method: 'POST', headers: H, body: '{"hab":"sea"}' })).json(); ok(r.code && r.key, 'room made');
 const i = await (await fetch(A + '/rooms/' + r.code, { headers: H })).json(); ok(i.hab === 'sea' && !i.key, 'info hides the key');
 ok((await conn(r.code, { role: 'host', key: 'x' })).code === 4003, 'wrong key refused'); ok((await conn('ZZZZZ', { pid: 'a' })).code === 4004, 'ws to unknown room closed');
-const h = await conn(r.code, { role: 'host', key: r.key }), p = await conn(r.code, { pid: 'p1', name: '愛笑的水母' });
+let h = await conn(r.code, { role: 'host', key: r.key }); const p = await conn(r.code, { pid: 'p1', name: '愛笑的水母' });
 ok(h.log.some((m) => m.t === 'join' && m.name === '愛笑的水母'), 'host sees join');
 const d = { t: 'draw', id: 'd1', o: { a: 'crab', d: 1, f: [1, 2], b: {} } }; p.send(JSON.stringify(d)); p.send(JSON.stringify(d)); p.send('junk'); p.send('ping'); await s(300);
 ok(h.log.filter((m) => m.t === 'draw').length === 1, 'duplicate send shows once'); ok(p.log.filter((m) => m.t === 'ack').length === 2, 'both acked'); ok(p.log.includes('pong'), 'pong');
@@ -17,6 +17,7 @@ h.send(JSON.stringify({ t: 'hab', hab: 'city' })); await s(250);
 ok(p2.log.some((m) => m.t === 'hab' && m.hab === 'city'), 'players told about the new place'); ok(h.log.at(-1).t === 'scene' && !h.log.at(-1).drawings.length, 'new place starts empty');
 p2.send(JSON.stringify({ ...d, id: 'd2' })); await s(250); ok(h.log.at(-1).t === 'draw', 'a drawing started in the old place still arrives');
 h.send(JSON.stringify({ t: 'hab', hab: 'sea' })); await s(250); ok(h.log.at(-1).drawings.length === 1, 'going back finds the old animals');
+ok(p2.log[0].tv === true, 'phones know the big screen is there'); h.close(); h2.close(); await s(400); ok(p2.log.some((m) => m.t === 'tv' && !m.on), 'phones told when it goes'); h = await conn(r.code, { role: 'host', key: r.key }); await s(200); ok(p2.log.at(-1).t === 'tv' && p2.log.at(-1).on, 'and when it is back');
 p.send(JSON.stringify({ t: 'end' })); await s(200); ok(!p2.code, 'a player cannot end the room');
 h.send(JSON.stringify({ t: 'end' })); await s(400); ok(p2.log.some((m) => m.t === 'end') && p2.code === 4004, 'players told the room ended');
 ok((await fetch(A + '/rooms/' + r.code, { headers: H })).status === 404, 'room data gone'); process.exit();

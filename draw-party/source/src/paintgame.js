@@ -1,6 +1,6 @@
 // The drawing page on a phone: swipe to meet one friend at a time, then colour it. Reuses 畫動物's colouring page.
 import { ZooGame } from '../../../poke-park/source/src/games/zoo.js';
-import { getRig, encodeDrawing, finalPaints, bakeRig, bakeBlank, cellPaint, flatten, K_PAGE } from '../../../poke-park/source/src/games/zoo/model.js';
+import { getRig, encodeDrawing, decodeDrawing, finalPaints, bakeRig, bakeBlank, cellPaint, flatten, K_PAGE } from '../../../poke-park/source/src/games/zoo/model.js';
 import { FRIENDS } from './world/beast.js';
 
 const R = Math.round, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -9,7 +9,7 @@ const TINT = { sea: ['#d3f1fb', '#a9dcf3'], savanna: ['#fff1cf', '#fbdba0'], cit
 const NOBADGE = { hidden: true, input: (e) => e, update() {}, draw() {} };
 
 export class PaintGame extends ZooGame {
-  constructor(app, on) { super(app, {}); this.on = on; this.badge = NOBADGE; this.saved = {}; this.art = new Map(); this.slideX = 0; this.vx = 0; }
+  constructor(app, on) { super(app, {}); this.on = on; this.badge = NOBADGE; this.saved = {}; this.art = new Map(); this.slideX = 0; this.vx = 0; this.wip = new Map(); }
   enter() { this.layout(); }
   useOv() { return false; }
   load() { return []; }
@@ -17,11 +17,20 @@ export class PaintGame extends ZooGame {
   /** (re)start choosing in a place; the order is new every time and nobody repeats until all were seen */
   begin(hab) { if (this.hab !== hab) { this.hab = hab; this.deck = []; this.at = 0; } this.openPick(); }
   card(i) { while (this.deck.length <= i) { let s = shuffle(FRIENDS[this.hab]); if (this.deck.length && s[0] === this.deck.at(-1)) s.push(s.shift()); this.deck.push(...s); } return this.deck[i]; }
-  openPick() { this.state = 'pick'; this.ptr = null; this.card(this.at); this.slideX = 0; this.vx = 0; this.on.state('pick'); }
+  level() { return this.fixD ?? super.level(); }
+  /** the half-coloured friend: kept when a finger hits "choose another", and across a reload */
+  keep() { if (this.state !== 'paint' || !this.touched) return null; const o = encodeDrawing(this.rig, this.dr); delete o.id; this.wip.set(this.key, { o, c: flatten(this.rig, this.canv) }); return o; }
+  paintOn(key) {
+    const w = this.wip.get(key); this.fixD = w ? w.o.d : null; this.openPaint(key); this.fixD = null; if (!w) return;
+    this.dr = decodeDrawing(this.rig, w.o); this.canv = bakeRig(this.rig, (pi, ri, i) => (this.rig.parts[pi].rid && this.rig.parts[pi].rid[ri] != null ? this.shownPaint(pi, ri, i) : null) || null, 2); this.touched = true;
+  }
+  resume(o) { this.card(this.at); this.deck.splice(this.at, 0, o.a); this.wip.set(o.a, { o }); this.paintOn(o.a); this.on.state('paint'); }
+  openPick() { this.keep(); this.state = 'pick'; this.ptr = null; this.card(this.at); this.slideX = 0; this.vx = 0; this.on.state('pick'); }
   // slideX = how far the row has been pulled to the left: finger left -> row goes left, the next friend comes in from the right
   move(n) { if (this.state !== 'pick' || (n < 0 && !this.at)) { this.vx = 0; return; } this.at += n; this.slideX -= n * this.app.W; this.app.sfx('flip'); }
-  choose() { if (this.state !== 'pick') return; this.app.sfx('select'); this.openPaint(this.card(this.at));  this.on.state('paint'); }
+  choose() { if (this.state !== 'pick') return; this.app.sfx('select'); this.paintOn(this.card(this.at)); this.on.state('paint'); }
   line(key) {
+    const w = this.wip.get(key); if (w && w.c) return w.c;
     const d = Math.min(this.level(), 3), k = key + d; let c = this.art.get(k);
     if (!c) { const rig = getRig(key, K_PAGE, d); c = flatten(rig, bakeBlank(rig)); this.art.set(k, c); } return c;
   }
@@ -37,7 +46,7 @@ export class PaintGame extends ZooGame {
     }
   }
   release() {
-    this.ladder.finish('ok');
+    this.ladder.finish('ok'); this.wip.delete(this.key);
     const o = encodeDrawing(this.rig, this.dr), id = o.id + Math.random().toString(36).slice(2, 8); delete o.id;
     const dom = finalPaints(this.rig, this.dr);
     this.finalCanv = bakeRig(this.rig, (pi, ri, i) => cellPaint(this.rig, this.dr, dom, pi, ri, i), 2);

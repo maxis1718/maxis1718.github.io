@@ -65,6 +65,7 @@ export class Room extends DurableObject {
       if (q.get('key') !== m.key) return end(4003, 'bad key');
       this.ctx.acceptWebSocket(ws, ['host']);
       ws.send(JSON.stringify({ t: 'init', ...this.scene(m), players: this.sql.exec('SELECT name FROM players').toArray().map((p) => p.name) }));
+      this.toPlayers({ t: 'tv', on: true });
     } else {
       const pid = clean(q.get('pid'), 40), name = clean(q.get('name'), 12) || '小畫家';
       if (!pid) return end(4000, 'no pid');
@@ -72,7 +73,7 @@ export class Room extends DurableObject {
       ws.serializeAttachment({ pid });
       const known = this.sql.exec('SELECT 1 FROM players WHERE pid=?', pid).toArray().length > 0;
       this.sql.exec('INSERT OR REPLACE INTO players VALUES (?,?)', pid, name);
-      ws.send(JSON.stringify({ t: 'init', hab: m.hab }));
+      ws.send(JSON.stringify({ t: 'init', hab: m.hab, tv: this.ctx.getWebSockets('host').length > 0 }));
       if (!known) this.toHost({ t: 'join', name });
     }
     await this.touch();
@@ -114,8 +115,10 @@ export class Room extends DurableObject {
     }
     ws.send(JSON.stringify({ t: 'ack', id })); // only after it is stored
   }
-  webSocketClose(ws, code) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code); } catch {} }
-  webSocketError() {}
+  /** the big screen went away (closed, locked, lost its wifi): phones show it, drawings keep being stored for its return */
+  tvOff(ws) { if (this.ctx.getTags(ws).includes('host') && !this.ctx.getWebSockets('host').some((w) => w !== ws && w.readyState === 1)) this.toPlayers({ t: 'tv', on: false }); }
+  webSocketClose(ws, code) { this.tvOff(ws); try { ws.close(code === 1005 || code === 1006 ? 1000 : code); } catch {} }
+  webSocketError(ws) { this.tvOff(ws); }
   async alarm() {
     await this.end();
   }
