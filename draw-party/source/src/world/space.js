@@ -109,10 +109,11 @@ const portal = () => sprite(600, 600, (g) => { // a rainbow whirl
   ['#7ff4ff', '#ffe27a', '#ff8ad0', '#9dff9a', '#ffffff', '#b79bff'].forEach((c, k) => { for (let i = 0; i < 46; i++) { const q = i / 46, a = (k / 6) * TAU + q * 5.2, R = 30 + q * 235; g.globalAlpha = 0.85 * (1 - q); g.strokeStyle = c; g.lineWidth = 6 + 20 * q; g.beginPath(); g.arc(300, 300, R, a, a + 0.2); g.stroke(); } }); g.globalAlpha = 1; });
 const sat = (c) => light(sprite(420, 200, (g) => { for (const x of [14, 276]) { g.fillStyle = '#3f74e0'; g.fillRect(x, 50, 130, 92); g.strokeStyle = '#a8d4ff'; g.lineWidth = 4; for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(x + i * 32.5, 50); g.lineTo(x + i * 32.5, 142); g.stroke(); } g.beginPath(); g.moveTo(x, 96); g.lineTo(x + 130, 96); g.stroke(); } g.fillStyle = '#cfd6f2'; g.fillRect(140, 90, 140, 12); g.fillStyle = c; g.beginPath(); g.ellipse(210, 100, 42, 56, 0, 0, TAU); g.fill(); ell(g, 210, 92, 18, 18, '#bff2ff'); g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.moveTo(210, 44); g.lineTo(210, 18); g.stroke(); ell(g, 210, 14, 9, 9, '#ff6a7a'); }));
 
+const SLOW = 0.16, TURN = 0.0007; // camera pace, and the fastest turn in radians per frame
 const MID = 0.47; // where on the screen the camera points
 const V = (a, b, k) => a.map((v, i) => v + b[i] * k), len = (a) => Math.hypot(a[0], a[1], a[2]);
 export const space = {
-  hz: 0.5, noGround: true, vig: ['14,8,70', 0.45], fog: '58,42,156', fogA: 0, far: 4.8, bgm: 'memory', enter: 'twinkle', back,
+  hz: 0.5, noGround: true, pace: 1.35, vig: ['14,8,70', 0.45], fog: '58,42,156', fogA: 0, far: 4.8, bgm: 'memory', enter: 'twinkle', back,
   build(seed, P) {
     const r = rng(seed), K = skins(r), O = overlay('150,200,255'), OW = overlay('255,210,170'), RG = rings(), rocks = [0, 1, 2, 3].map(() => asteroid(r)), H = ['110,190,255', '255,190,120', '255,140,220'].map((c) => halo(c, 0.42)), out = [], stops = [];
     const px = (o, P) => { const k = P.U / o.d; return { x: P.w / 2 + o.cx * k, y: P.h * MID - o.cy * k, k }; }; // camera space -> screen
@@ -143,25 +144,26 @@ export const space = {
     // route: the big sights in a shuffled ring, planets and oddities taking turns
     for (let i = stops.length - 1; i > 0; i--) { const j = (r() * (i + 1)) | 0; [stops[i], stops[j]] = [stops[j], stops[i]]; }
     const a = r() * TAU, pos = [Math.cos(a) * 9, 2.6, Math.sin(a) * 9], look = [Math.sin(a) * 2.6, 0, -Math.cos(a) * 2.6];
-    this.sys = { bodies: out, solid: out.filter((o) => o.R && !o.of), stops, i: 0, until: 420, t: null, pos, p1: pos.slice(), look, l1: look.slice(), yaw: 0, pitch: 0, r, dust: Array.from({ length: 150 }, () => [r() * 9, r() * 6, r() * 9, r.r(0.5, 1.4)]) };
+    this.sys = { bodies: out, solid: out.filter((o) => o.R && !o.of), stops, i: 0, until: 40, t: null, pos, p1: pos.slice(), look, l1: look.slice(), yaw: 0, pitch: 0, r, dust: Array.from({ length: 150 }, () => [r() * 9, r() * 6, r() * 9, r.r(0.5, 1.4)]) };
     P.sys = this.sys; return { props: out, gate: null };
   },
   /** where everything is, then where the camera is, then everything as the camera sees it */
   tick(P, props, t) {
-    const S = P.sys, dt = S.t == null ? 1 : clamp(t - S.t, 0, 6); S.t = t;
-    for (const o of S.bodies) { if (o.of) continue; const q = (o.th || 0) + t * (o.w || 0);
+    // space is calm: the camera and the planets live in slow time and the view turns no faster than TURN; only the children's ships are brisk
+    const S = P.sys, real = S.t == null ? 1 : clamp(t - S.t, 0, 6); S.t = t; const dt = real * SLOW, now = (S.now = (S.now || 0) + dt);
+    for (const o of S.bodies) { if (o.of) continue; const q = (o.th || 0) + (o.swim || o.comet ? t * 0.6 : now) * (o.w || 0);
       if (o.comet) { const e = 13 * Math.cos(q), f = 5 * Math.sin(q), c = Math.cos(o.tw), s = Math.sin(o.tw); o.pos = [(e - 9) * c - f * s, 1.2 * Math.sin(q * 2), (e - 9) * s + f * c]; }
       else if (o.a) o.pos = [Math.cos(q) * o.a, (o.lift || 0) + Math.sin(q + o.a) * o.tip * 0.5, Math.sin(q) * o.a]; }
-    for (const o of S.bodies) if (o.of) { const q = o.th + t * o.w; o.pos = [o.of.pos[0] + Math.cos(q) * o.a, o.of.pos[1] + Math.sin(q) * o.a * o.tip, o.of.pos[2] + Math.sin(q) * o.a]; }
+    for (const o of S.bodies) if (o.of) { const q = o.th + now * 2 * o.w; o.pos = [o.of.pos[0] + Math.cos(q) * o.a, o.of.pos[1] + Math.sin(q) * o.a * o.tip, o.of.pos[2] + Math.sin(q) * o.a]; }
     // the flight: glide to the next sight, swing round it with the sight to one side, go on
-    if (t > S.until) { const from = S.pos; let best = 1e9, n = S.i; for (let k = 1; k <= 4; k++) { const j = (S.i + k) % S.stops.length, q = len(V(S.stops[j].pos, from, -1)); if (q < best) { best = q; n = j; } } if (n !== S.i + 1) { const m = (S.i + 1) % S.stops.length; [S.stops[m], S.stops[n]] = [S.stops[n], S.stops[m]]; } S.i = (S.i + 1) % S.stops.length; const b = S.stops[S.i], v = V(from, b.pos, -1); S.goal = b; S.a0 = Math.atan2(v[2], v[0]); S.t0 = t; S.turn = S.r() < 0.5 ? -1 : 1; S.up = S.r.r(-0.25, 0.6); S.until = t + 820 + best * 22; }
+    if (now > S.until) { const from = S.pos; let best = 1e9, n = S.i; for (let k = 1; k <= 7; k++) { const j = (S.i + k) % S.stops.length, v = V(S.stops[j].pos, from, -1), h = Math.atan2(v[0], v[2]) - S.yaw, q = len(v) * (1 + Math.abs(Math.atan2(Math.sin(h), Math.cos(h)))); if (q < best) { best = q; n = j; } } if (n !== S.i + 1) { const m = (S.i + 1) % S.stops.length; [S.stops[m], S.stops[n]] = [S.stops[n], S.stops[m]]; } S.i = (S.i + 1) % S.stops.length; const b = S.stops[S.i], v = V(from, b.pos, -1); S.goal = b; S.a0 = Math.atan2(v[2], v[0]); S.t0 = now; S.turn = S.r() < 0.5 ? -1 : 1; S.up = S.r.r(-0.25, 0.6); S.until = now + 820 + best * 22; }
     if (S.goal) {
-      const b = S.goal, u = (t - S.t0) / (S.until - S.t0), a = S.a0 + S.turn * 2.1 * u, D = b.R * 1.9 + 1.7, side = [Math.sin(a), 0, -Math.cos(a)], k1 = 1 - Math.exp(-0.011 * dt), k2 = 1 - Math.exp(-0.016 * dt);
+      const b = S.goal, u = (now - S.t0) / (S.until - S.t0), a = S.a0 + S.turn * 2.1 * u, D = b.R * 1.9 + 1.7, side = [Math.sin(a), 0, -Math.cos(a)], k1 = 1 - Math.exp(-0.011 * dt), k2 = 1 - Math.exp(-0.016 * dt);
       const want = V(b.pos, [Math.cos(a) * D, S.up * (b.R + 0.6), Math.sin(a) * D], 1), at = V(b.pos, side, S.turn * (b.R * 0.75 + 0.35)); let dv = V(want, S.p1, -1), m = len(dv) * k1, top = 0.05 * dt; S.p1 = V(S.p1, dv, m > top ? (k1 * top) / m : k1); S.pos = V(S.pos, V(S.p1, S.pos, -1), k2);
       S.l1 = V(S.l1, V(at, S.l1, -1), k1); S.look = V(S.look, V(S.l1, S.look, -1), k2);
     }
     for (const o of S.solid) { const v = V(S.pos, o.pos, -1), q = len(v) || 1, min = o.R * 1.25 + 0.95; if (q < min) S.pos = V(S.pos, v, (min - q) / q); } // never into a planet: slide round it
-    const f = V(S.look, S.pos, -1), L = len(f) || 1; const yaw = Math.atan2(f[0], f[2]); S.yaw += Math.atan2(Math.sin(yaw - S.yaw), Math.cos(yaw - S.yaw)); S.pitch = clamp(Math.asin(f[1] / L), -0.55, 0.55);
+    const f = V(S.look, S.pos, -1), L = len(f) || 1; const yaw = Math.atan2(f[0], f[2]); if (!S.aimed) { S.aimed = 1; S.yaw = yaw; } const turn = clamp(Math.atan2(Math.sin(yaw - S.yaw), Math.cos(yaw - S.yaw)) * 0.006, -TURN, TURN), lift = clamp((clamp(Math.asin(f[1] / L), -0.4, 0.4) - S.pitch) * 0.006, -TURN, TURN) * 0.6; S.vy = (S.vy || 0) + (turn - (S.vy || 0)) * 0.02 * real; S.vp = (S.vp || 0) + (lift - (S.vp || 0)) * 0.02 * real; S.yaw += S.vy * real; S.pitch += S.vp * real;
     const cy = Math.cos(S.yaw), sy = Math.sin(S.yaw), cp = Math.cos(S.pitch), sp = Math.sin(S.pitch), cam = P.cam || 0;
     for (const o of S.bodies) { const v = V(o.pos, S.pos, -1), fw = v[0] * sy + v[2] * cy, z = fw * cp + v[1] * sp; o.cx = v[0] * cy - v[2] * sy; o.cy = v[1] * cp - fw * sp; o.d = z; if (o.swim) { const q = o.th + t * o.w; o.face = -Math.sin(q) * cy - Math.cos(q) * sy > 0 ? -1 : 1; } o.x = o.cx + cam; if (o.d < 0.35) { o.d = 99; o.cx = 1e4; } }
   },

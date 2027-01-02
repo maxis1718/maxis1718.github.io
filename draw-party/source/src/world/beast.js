@@ -123,7 +123,7 @@ export class Beast {
     const W = this.W, mv = this.mv; this.t += dt; this.happy = Math.max(0, this.happy - dt); if (this.spin > 0) this.spin = Math.max(0, this.spin - dt / 45); this.sq *= Math.pow(0.85, dt);
     this.blink -= dt; if (this.blink < -8) this.blink = rr(90, 300);
     if (this.road) { drive(this, dt); return; }
-    const pace = { swim: 0.0044, jet: 0.0027, walk: 0.0034, hop: 0.0046, crawl: 0.0024, drive: 0.0056, glide: 0.0062, fly: 0.0052, flutter: 0.0036 }[mv] * W.fit * (this.leaving ? 0.8 : 1);
+    const pace = { swim: 0.0044, jet: 0.0027, walk: 0.0034, hop: 0.0046, crawl: 0.0024, drive: 0.0056, glide: 0.0062, fly: 0.0052, flutter: 0.0036 }[mv] * W.fit * (this.leaving ? 0.8 : 1) * (W.S.pace || 1);
     let dx = this.tx - this.x, dd = (this.td - this.d) * 0.55, dy = this.ty - this.y; const L = Math.hypot(dx, dd, dy); this.life -= dt;
     let want = 0;
     if (this.wait > 0 && !this.leaving) this.wait -= dt;
