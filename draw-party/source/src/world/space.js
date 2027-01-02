@@ -1,5 +1,6 @@
-// A bright solar system: planets that spin and go round the sun at their own pace, moons, an asteroid belt, a comet,
-// floating islands and a little moon base. Bodies are props with their own draw(); tick() moves them, the stage sorts them among the ships.
+// A bright solar system in real 3D. Everything has a place (X, Y, Z) around the sun; a camera flies from planet to planet,
+// swings round each one and looks about. Each frame tick() turns places into camera space (x sideways, up, d = distance), the
+// same space the children's ships live in, so planets pass in front of and behind them.
 import { rng, mk, lin, rad, ell, blob, light, sprite, puff, noise, clamp, lerp, TAU, grain } from './paint.js';
 
 const CD = 3.5, DK = 0.52; // distance of the sun, flattening of the orbits in depth
@@ -60,7 +61,8 @@ function island(r, k) { // a floating garden: grass cap, hanging rock, small bui
   }), { lo: 0.25 });
 }
 function moonbase(r) { // the near corner: a curve of moon with domes, a dish, a lander pad and a flag
-  return light(sprite(1300, 560, (g, w, h) => {
+  return light(sprite(1300, 900, (g, w, H) => { const h = 560;
+    g.fillStyle = lin(g, 0, h, w * 0.1, H, [[0, '#a79ada'], [1, '#5c4ea8']]); g.beginPath(); g.ellipse(w / 2, h * 1.015, w / 2, H - h * 1.02, 0, 0, Math.PI); g.fill(); for (let i = 0; i < 14; i++) { const q = r.r(-0.75, 0.75), x = w * (0.5 + q * 0.5), y = h * 1.02 + r.r(0.1, 0.8) * (H - h) * Math.sqrt(1 - q * q), z = r.r(16, 46); ell(g, x, y + 3, z * 1.08, z * 0.6, 'rgba(210,200,250,.4)'); ell(g, x, y, z, z * 0.5, 'rgba(70,56,150,.45)'); }
   const Y = (x) => h * (1.02 - 0.5 * Math.pow(Math.max(0, 1 - ((x / w - 0.5) / 0.5) ** 2), 0.5)); g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 20) g.lineTo(x, Y(x)); g.lineTo(w, h); g.closePath(); g.fillStyle = lin(g, 0, h * 0.5, w * 0.1, h, [[0, '#f6f0ff'], [0.3, '#cfc4f0'], [1, '#8f80cc']]); g.fill();
     g.save(); g.clip(); for (let i = 0; i < 30; i++) { const x = r() * w, k = r(), y = Y(x) + k * h * 0.4 + 14, s = r.r(14, 46) * (0.5 + k); ell(g, x, y + s * 0.07, s * 1.1, s * 0.36, 'rgba(255,255,255,.75)'); ell(g, x, y, s, s * 0.3, 'rgba(120,104,190,.6)'); } g.restore();
     const at = (k) => [w * k, Y(w * k) + 10]; let [x, y] = at(0.32); dome(g, x, y, 112, '120,214,255', r); [x, y] = at(0.49); g.fillStyle = '#dfe4fa'; g.fillRect(w * 0.34, y - 30, w * 0.18, 30); g.fillStyle = '#ffd65c'; for (let i = 0; i < 6; i++) ell(g, w * (0.4 + i * 0.016), y - 15, 6, 6, '#ffe98c'); dome(g, x + 10, y, 76, '255,180,230', r); [x, y] = at(0.6); hut(g, x, y, 62, '#fff', '#ff7a5c', r); [x, y] = at(0.19); hut(g, x, y, 54, '#fff', '#5f9cff', r);
@@ -85,40 +87,95 @@ function back(W, H, hz, r) {
   for (let j = 0; j < 3; j++) { const x = W * ((j + r.r(0.2, 0.8)) / 3), y = H * r.r(0.08, 0.9), R = m * r.r(0.025, 0.045), t = r() * 3, c0 = r.pick(['255,180,230', '160,220,255', '255,226,160']); g.save(); g.translate(x, y); g.rotate(t); g.scale(1, 0.45); g.fillStyle = rad(g, 0, 0, R, [[0, 'rgba(255,255,255,.9)'], [0.2, `rgba(${c0},.6)`], [1, `rgba(${c0},0)`]]); g.fillRect(-R, -R, R * 2, R * 2); for (let i = 0; i < 90; i++) { const q = (i / 90) * 5, s = (q / 5) * R * 1.15, an = q + (i % 2) * Math.PI, z = R * 0.24, X = Math.cos(an) * s, Y = Math.sin(an) * s; g.fillStyle = rad(g, X, Y, z, [[0, `rgba(${c0},.3)`], [1, `rgba(${c0},0)`]]); g.fillRect(X - z, Y - z, z * 2, z * 2); } g.restore(); }
   g.globalAlpha = 0.16; g.fillStyle = g.createPattern(grain(), 'repeat'); g.fillRect(0, 0, W, H); g.globalAlpha = 1; return c;
 }
-const at = (P, x, d, up = 0) => { const k = P.w < P.h ? 1.05 : 0.95; return { x: P.screen(x, d).x, y: P.h * (0.42 + (1 / d - 1 / CD) * k) - (up * P.U) / d, k: P.U / d }; };
+// ---------- more things to meet out there ----------
+function whale(r) { // a gentle giant made of night sky
+  return light(sprite(1000, 520, (g, w, h) => {
+    const body = () => { g.beginPath(); g.moveTo(60, 250); g.bezierCurveTo(70, 90, 330, 40, 560, 110); g.bezierCurveTo(700, 150, 790, 215, 860, 205); g.bezierCurveTo(900, 150, 940, 110, 985, 95); g.bezierCurveTo(975, 170, 945, 215, 915, 240); g.bezierCurveTo(950, 262, 975, 300, 980, 350); g.bezierCurveTo(930, 335, 890, 300, 862, 262); g.bezierCurveTo(760, 330, 600, 420, 400, 425); g.bezierCurveTo(200, 430, 55, 380, 60, 250); g.closePath(); };
+    body(); g.fillStyle = lin(g, 0, 40, 300, 460, [[0, '#8f7bff'], [0.45, '#5a5bf0'], [1, '#2f8fe0']]); g.fill(); g.save(); body(); g.clip();
+    for (let i = 0; i < 16; i++) puff(g, r() * w, r() * h, 120, 60, r.pick(['255,120,210', '110,230,255', '180,120,255']), 0.16, r, 4);
+    g.fillStyle = 'rgba(225,240,255,.9)'; g.beginPath(); g.moveTo(40, 300); g.bezierCurveTo(200, 330, 420, 345, 640, 330); g.bezierCurveTo(560, 430, 200, 470, 40, 380); g.fill(); g.strokeStyle = 'rgba(110,130,220,.5)'; g.lineWidth = 5; for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(90 + i * 24, 345 + i * 10); g.quadraticCurveTo(280, 368 + i * 11, 520 - i * 22, 352 + i * 9); g.stroke(); }
+    for (let i = 0; i < 90; i++) { const s = r.r(1.5, 4.5); ell(g, r() * w, r() * h * 0.62, s, s, r.pick(['#fff', '#fff2b0', '#bff2ff'])); } g.restore();
+    g.fillStyle = lin(g, 330, 330, 420, 480, [[0, '#6a68f4'], [1, '#3a9ae6']]); g.beginPath(); g.moveTo(330, 335); g.bezierCurveTo(360, 420, 440, 480, 520, 490); g.bezierCurveTo(500, 420, 470, 360, 440, 325); g.fill();
+    ell(g, 190, 255, 17, 21, '#2a2050'); ell(g, 184, 247, 6, 7, '#fff'); ell(g, 160, 292, 20, 10, 'rgba(255,150,200,.75)'); g.strokeStyle = '#2a2050'; g.lineWidth = 6; g.lineCap = 'round'; g.beginPath(); g.moveTo(82, 292); g.quadraticCurveTo(120, 322, 165, 308); g.stroke();
+  }), { lo: 0.25, rim: 0.6 });
+}
+const wheelStation = () => light(sprite(700, 700, (g) => { // turning ring where space people live
+  g.translate(350, 350); g.lineCap = 'butt'; for (const [R, w, c] of [[280, 92, '#8f9ad8'], [280, 78, '#f4f6ff'], [280, 30, '#8fdcff']]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(0, 0, R, 0, TAU); g.stroke(); }
+  for (let i = 0; i < 24; i++) { const a = (i / 24) * TAU; ell(g, Math.cos(a) * 280, Math.sin(a) * 280, 10, 10, i % 3 ? '#fff6b8' : '#ffb0d8'); }
+  for (let i = 0; i < 4; i++) { g.save(); g.rotate((i * Math.PI) / 2); g.fillStyle = '#dfe4fa'; g.fillRect(60, -17, 185, 34); g.fillStyle = '#ff9a5c'; g.fillRect(130, -17, 22, 34); g.restore(); }
+  ell(g, 0, 0, 92, 92, '#a77cff'); ell(g, 0, 0, 74, 74, '#f4f6ff'); ell(g, 0, 0, 44, 44, '#7fe0ff'); ell(g, -14, -16, 14, 10, '#fff'); }), { lo: 0.3 });
+const portal = () => sprite(600, 600, (g) => { // a rainbow whirl
+  g.fillStyle = rad(g, 300, 300, 300, [[0, 'rgba(255,255,255,.95)'], [0.2, 'rgba(160,240,255,.8)'], [0.5, 'rgba(190,110,255,.5)'], [1, 'rgba(120,60,255,0)']]); g.fillRect(0, 0, 600, 600); g.lineCap = 'round';
+  ['#7ff4ff', '#ffe27a', '#ff8ad0', '#9dff9a', '#ffffff', '#b79bff'].forEach((c, k) => { for (let i = 0; i < 46; i++) { const q = i / 46, a = (k / 6) * TAU + q * 5.2, R = 30 + q * 235; g.globalAlpha = 0.85 * (1 - q); g.strokeStyle = c; g.lineWidth = 6 + 20 * q; g.beginPath(); g.arc(300, 300, R, a, a + 0.2); g.stroke(); } }); g.globalAlpha = 1; });
+const sat = (c) => light(sprite(420, 200, (g) => { for (const x of [14, 276]) { g.fillStyle = '#3f74e0'; g.fillRect(x, 50, 130, 92); g.strokeStyle = '#a8d4ff'; g.lineWidth = 4; for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(x + i * 32.5, 50); g.lineTo(x + i * 32.5, 142); g.stroke(); } g.beginPath(); g.moveTo(x, 96); g.lineTo(x + 130, 96); g.stroke(); } g.fillStyle = '#cfd6f2'; g.fillRect(140, 90, 140, 12); g.fillStyle = c; g.beginPath(); g.ellipse(210, 100, 42, 56, 0, 0, TAU); g.fill(); ell(g, 210, 92, 18, 18, '#bff2ff'); g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.moveTo(210, 44); g.lineTo(210, 18); g.stroke(); ell(g, 210, 14, 9, 9, '#ff6a7a'); }));
+
+const MID = 0.47; // where on the screen the camera points
+const V = (a, b, k) => a.map((v, i) => v + b[i] * k), len = (a) => Math.hypot(a[0], a[1], a[2]);
 export const space = {
   hz: 0.5, noGround: true, vig: ['14,8,70', 0.45], fog: '58,42,156', fogA: 0, far: 4.8, bgm: 'memory', enter: 'twinkle', back,
   build(seed, P) {
-    const r = rng(seed), K = skins(r), O = overlay('150,200,255'), OW = overlay('255,210,170'), RG = rings(), rocks = [0, 1, 2, 3].map(() => asteroid(r)), H = ['110,190,255', '255,190,120', '255,140,220'].map((c) => halo(c, 0.42)), f = P.fit, sx = Math.min(1, P.vis(1) * 1.05), cx = r.r(-0.35, 0.35), out = [], side = r() < 0.5 ? -1 : 1;
-    this.sys = { cx, sx };
+    const r = rng(seed), K = skins(r), O = overlay('150,200,255'), OW = overlay('255,210,170'), RG = rings(), rocks = [0, 1, 2, 3].map(() => asteroid(r)), H = ['110,190,255', '255,190,120', '255,140,220'].map((c) => halo(c, 0.42)), out = [], stops = [];
+    const px = (o, P) => { const k = P.U / o.d; return { x: P.w / 2 + o.cx * k, y: P.h * MID - o.cy * k, k }; }; // camera space -> screen
+    const seen = (q, R, P) => q.x > -R && q.x < P.w + R && q.y > -R && q.y < P.h + R, soften = (o, n = 0.5) => clamp((o.d - n) / 0.7, 0, 1); // things fade as they brush past the lens
+    const put = (o) => { Object.assign(o, { x: 0, d: 50, cx: 0, cy: 0, pos: o.pos || [0, 0, 0] }); out.push(o); return o; };
     const glow = sprite(512, 512, (g) => { g.fillStyle = rad(g, 256, 256, 256, [[0, 'rgba(255,240,160,1)'], [0.36, 'rgba(255,200,90,.75)'], [0.6, 'rgba(255,130,90,.28)'], [1, 'rgba(255,90,160,0)']]); g.fillRect(0, 0, 512, 512); });
     const rays = sprite(512, 512, (g) => { for (let i = 0; i < 24; i++) { const a = (i / 24) * TAU, l = i % 2 ? 236 : 206, w = 0.085; g.fillStyle = rad(g, 256, 256, l, [[0.55, 'rgba(255,214,90,.95)'], [1, 'rgba(255,130,60,0)']]); g.beginPath(); g.moveTo(256 + Math.cos(a - w) * 140, 256 + Math.sin(a - w) * 140); g.quadraticCurveTo(256 + Math.cos(a) * 190, 256 + Math.sin(a) * 190, 256 + Math.cos(a + 0.07) * l, 256 + Math.sin(a + 0.07) * l); g.quadraticCurveTo(256 + Math.cos(a + w) * 180, 256 + Math.sin(a + w) * 180, 256 + Math.cos(a + w) * 140, 256 + Math.sin(a + w) * 140); g.fill(); } });
     const core = sprite(256, 256, (g) => { g.fillStyle = rad(g, 128, 128, 128, [[0, 'rgba(255,255,235,.75)'], [0.55, 'rgba(255,246,170,.25)'], [0.85, 'rgba(255,150,40,.15)'], [0.97, 'rgba(255,120,40,.6)'], [1, 'rgba(255,120,40,0)']]); g.fillRect(0, 0, 256, 256); });
-    out.push({ x: cx, d: CD, draw(g, P) { const s = at(P, cx, CD), R = 0.52 * f * s.k, t = P.t, q = R * 3 * (1 + 0.04 * Math.sin(t * 0.03)); g.drawImage(glow, s.x - q, s.y - q, q * 2, q * 2); for (const [v, e] of [[0.0016, 1], [-0.0011, 1.12]]) { const a = t * v, z = (R / 150) * e; g.setTransform(Math.cos(a) * z, Math.sin(a) * z, -Math.sin(a) * z, Math.cos(a) * z, s.x, s.y); g.drawImage(rays, -256, -256); } g.setTransform(1, 0, 0, 1, 0, 0); globe(g, K.sun, s.x, s.y, R, t * 0.0005, 0.12); g.drawImage(core, s.x - R * 1.02, s.y - R * 1.02, R * 2.04, R * 2.04); } });
-    const planet = (tex, a, R, w, spin, tilt, { ring, h = 1 } = {}) => { const b = { a, th: r() * TAU, w: w * 0.0011, x: 0, d: 3, draw(g, P) {
-      const s = at(P, this.x, this.d), q = R * f * s.k, sn = at(P, cx, CD), L = Math.atan2(s.y - sn.y, s.x - sn.x), X = q * 2.2, c = Math.cos(tilt), n = Math.sin(tilt), sq = 0.3; if (s.x < -q * 3 || s.x > P.w + q * 3) return;
+    const sun = put({ R: 1.7, draw(g, P) { const s = px(this, P), R = this.R * s.k, t = P.t, q = R * 3 * (1 + 0.04 * Math.sin(t * 0.03)); if (!seen(s, q, P)) return; g.drawImage(glow, s.x - q, s.y - q, q * 2, q * 2); for (const [v, e] of [[0.0016, 1], [-0.0011, 1.12]]) { const a = t * v, z = (R / 150) * e; g.setTransform(Math.cos(a) * z, Math.sin(a) * z, -Math.sin(a) * z, Math.cos(a) * z, s.x, s.y); g.drawImage(rays, -256, -256); } g.setTransform(1, 0, 0, 1, 0, 0); globe(g, K.sun, s.x, s.y, R, t * 0.0005, 0.12); g.drawImage(core, s.x - R * 1.02, s.y - R * 1.02, R * 2.04, R * 2.04); } }); stops.push(sun);
+    const orb = (o, tex, spin, tilt, { ring, h = 1, lit = 1 } = {}) => { o.draw = function (g, P) {
+      const s = px(this, P), q = this.R * s.k; if (!seen(s, q * (ring ? 2.3 : 1.5), P)) return; if (q < 2) { ell(g, s.x, s.y, 2, 2, '#fff'); return; }
+      const L = Math.atan2(sun.cy - this.cy, -(sun.cx - this.cx)), X = q * 2.2, c = Math.cos(tilt), n = Math.sin(tilt), sq = clamp(0.3 + this.cy / Math.max(1, this.d) * -0.5, 0.14, 0.6);
       const half = (k) => { g.setTransform(c, n, -n * sq, c * sq, s.x, s.y); g.drawImage(RG, 0, k * 300, 600, 300, -X, k ? 0 : -X, X * 2, X); g.setTransform(1, 0, 0, 1, 0, 0); };
-      g.drawImage(H[h], s.x - q * 1.5, s.y - q * 1.5, q * 3, q * 3); if (ring) half(0); globe(g, tex, s.x, s.y, q, P.t * spin, tilt, h ? OW : O, L); if (ring) half(1); } }; out.push(b); return b; };
-    planet(K.merc, 0.84, 0.08, 2.6, 0.0008, 0.05); planet(K.venus, 1.12, 0.13, 1.9, 0.0006, 0.1); const ea = planet(K.earth, 1.5, 0.19, 1.35, 0.0014, 0.41, { h: 0 }), ma = planet(K.mars, 1.9, 0.13, 1.05, 0.0013, 0.43), ju = planet(K.jup, 2.75, 0.36, 0.62, 0.0022, 0.06), sa = planet(K.sat, 3.35, 0.27, 0.45, 0.002, -0.38, { ring: 1 }), ur = planet(K.ura, 3.8, 0.17, 0.34, 0.0013, 1.4, { h: 0 }), ne = planet(K.nep, 4.2, 0.165, 0.27, 0.0014, 0.49, { h: 0 }), pk = planet(K.pink, 3.1, 0.14, 0.5, 0.0016, 0.3, { h: 2 });
-    const b = r() * TAU; [[ju, 0], [pk, 1.1], [sa, 2], [ur, 3.1], [ea, 3.9], [ne, 4.5], [ma, 5.4]].forEach(([o, k]) => (o.th = b + k + r.r(-0.15, 0.15))); // never all in one heap
-    const moon = (p, R, a, w, tex = K.moon) => out.push({ of: p, a, th: r() * TAU, w, x: 0, d: 3, up: 0, draw(g, P) { const s = at(P, this.x, p.d, this.up), sn = at(P, cx, CD); globe(g, tex, s.x, s.y, R * f * s.k, P.t * 0.0005, 0, OW, Math.atan2(s.y - sn.y, s.x - sn.x)); } });
-    moon(ea, 0.058, 0.33, 0.011); moon(ju, 0.05, 0.5, 0.012, K.venus); moon(ju, 0.055, 0.63, 0.0085, K.ura); moon(ju, 0.065, 0.78, 0.006, K.merc); moon(sa, 0.055, 0.74, 0.007, K.pink); moon(ma, 0.032, 0.22, 0.016); moon(ne, 0.04, 0.27, 0.01);
-    for (let i = 0; i < 64; i++) { const img = r.pick(rocks), h = r.r(0.025, 0.06) * (r() < 0.1 ? 1.6 : 1), ro = r.r(-0.02, 0.02), ph = r() * 6, up = r.r(-0.05, 0.05); out.push({ a: 2.3 + r.r(-0.14, 0.14), th: (i / 64) * TAU + r.r(-0.06, 0.06), w: 0.00085, x: 0, d: 3, draw(g, P) { const s = at(P, this.x, this.d, up), z = (h * f * s.k) / 65, a = ph + P.t * ro; if (s.x < -50 || s.x > P.w + 50) return; g.setTransform(Math.cos(a) * z, Math.sin(a) * z, -Math.sin(a) * z, Math.cos(a) * z, s.x, s.y); g.drawImage(img, -75, -65); g.setTransform(1, 0, 0, 1, 0, 0); } }); }
-    // floating islands hang at fixed places away from the middle; the moon base sits in a near corner
-    const k0 = (r() * 3) | 0; [[-side * 0.74, 2.9, 0.76, 1.05], [side * 0.84, 3.7, 0.27, 0.95], [-side * 0.56, 4.4, 0.17, 0.8]].forEach(([x, d, y, h], i) => { const img = island(r, k0 + i), ph = r() * 6; out.push({ x: x * P.vis(d), d, draw(g, P) { const s = P.screen(this.x, d), H = (h * f * P.U) / d, W = (H * img.width) / img.height, Y = y * P.h + Math.sin(P.t * 0.012 + ph) * H * 0.04; g.drawImage(img, s.x - W / 2, Y - H / 2, W, H); } }); });
-    const mb = moonbase(r); out.push({ x: side * P.vis(1.3) * 0.62, d: 1.3, draw(g, P) { const s = P.screen(this.x, 1.3), W = Math.max(0.95 * P.U, P.w * 0.42), H = (W * mb.height) / mb.width; g.setTransform(side, 0, 0, 1, s.x, 0); g.drawImage(mb, -W / 2, P.h - H * 0.72, W, H); g.setTransform(1, 0, 0, 1, 0, 0); } });
-    const ct = tail(900, 200, ['150,240,255', '190,170,255', '255,255,255']), dir = r() < 0.5 ? 1 : -1, cy = r.r(0.1, 0.24); // the comet comes by now and then
-    out.push({ x: 0, d: 2.7, draw(g, P) { const q = (P.t * 0.00075 + 0.3) % 1.7, z = (Math.max(P.w, P.h) * 0.34) / 900; if (q > 1) return; const X = (q * 1.5 - 0.25) * P.w, y = P.h * (cy + 0.34 * (q - 0.5) ** 2), a = Math.atan2(P.h * 0.68 * (q - 0.5), P.w * 1.5); g.setTransform(dir * Math.cos(a) * z, Math.sin(a) * z, -dir * Math.sin(a) * z, Math.cos(a) * z, dir > 0 ? X : P.w - X, y); g.drawImage(ct, -800, -100); g.setTransform(1, 0, 0, 1, 0, 0); } });
-    return { props: out, gate: null };
+      if (lit) g.drawImage(H[h], s.x - q * 1.5, s.y - q * 1.5, q * 3, q * 3); if (ring) half(0); globe(g, tex, s.x, s.y, q, P.t * spin, tilt, h ? OW : O, L); if (ring) half(1); }; return put(o); };
+    const planet = (tex, a, R, w, spin, tilt, o) => orb({ a, R, th: r() * TAU, w: w * 0.0009, tip: r.r(-0.9, 0.9) }, tex, spin, tilt, o);
+    planet(K.merc, 3.3, 0.3, 1.6, 0.0008, 0.05); const ve = planet(K.venus, 4.5, 0.46, 1.2, 0.0006, 0.1), ea = planet(K.earth, 6.1, 0.58, 1, 0.0014, 0.41, { h: 0 }), ma = planet(K.mars, 7.7, 0.42, 0.8, 0.0013, 0.43), ju = planet(K.jup, 12, 1.35, 0.42, 0.0022, 0.06), pk = planet(K.pink, 14.2, 0.6, 0.36, 0.0016, 0.3, { h: 2 }), sa = planet(K.sat, 16.5, 1.05, 0.3, 0.002, -0.38, { ring: 1 }), ur = planet(K.ura, 19.5, 0.75, 0.24, 0.0013, 1.4, { h: 0 }), ne = planet(K.nep, 22, 0.72, 0.2, 0.0014, 0.49, { h: 0 }); stops.push(ea, ma, ju, sa, ve, pk, ur, ne);
+    const moon = (p, R, a, w, tex = K.moon) => orb({ of: p, a, R, th: r() * TAU, w, tip: r.r(-0.3, 0.3) }, tex, 0.0005, 0, { lit: 0 });
+    moon(ea, 0.17, 1.15, 0.006); moon(ju, 0.16, 2, 0.007, K.venus); moon(ju, 0.19, 2.5, 0.005, K.ura); moon(ju, 0.22, 3.1, 0.0036, K.merc); moon(sa, 0.18, 3, 0.004, K.pink); moon(ma, 0.1, 0.8, 0.009); moon(ne, 0.14, 1.3, 0.005);
+    const bill = (o, img, size, { bob = 0.06, spin = 0, flip = 1, near = 0.5 } = {}) => { const ph = r() * 6; o.draw = function (g, P) { const s = px(this, P), z = (size * s.k) / img.height, a = spin * P.t + Math.sin(P.t * 0.011 + ph) * (spin ? 0 : 0.03), R = Math.max(img.width, img.height) * z * 0.6; if (!seen(s, R, P)) return; const al = soften(this, near); if (al <= 0) return; g.globalAlpha = al; const y = s.y + Math.sin(P.t * 0.014 + ph) * bob * s.k, f = this.face || flip; g.setTransform(f * Math.cos(a) * z, f * Math.sin(a) * z, -Math.sin(a) * z, Math.cos(a) * z, s.x, y); g.drawImage(img, -img.width / 2, -img.height / 2); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; }; return put(o); };
+    for (let i = 0; i < 90; i++) bill({ a: 9.6 + r.r(-0.9, 0.9), th: (i / 90) * TAU + r.r(-0.06, 0.06), w: 0.0005, tip: 0, lift: r.r(-0.45, 0.45) }, r.pick(rocks), r.r(0.1, 0.24) * (r() < 0.12 ? 2 : 1), { spin: r.r(-0.02, 0.02), bob: 0 });
+    // floating islands drift round the sun between the planets, each at its own height
+    const k0 = (r() * 3) | 0; [[5.3, 0.9], [8.6, -0.8], [13.1, 1.1], [18, -0.6]].forEach(([a, l], i) => { const o = bill({ R: 0.6, a, th: r() * TAU, w: 0.00035, tip: 0, lift: l }, island(r, k0 + i), 1.25, { bob: 0.07 }); stops.push(o); });
+    stops.push(bill({ R: 0.9, a: 10.8, th: r() * TAU, w: 0.0003, tip: 0, lift: -1 }, moonbase(r), 1.5, { bob: 0.04 }), bill({ R: 0.8, a: 7, th: r() * TAU, w: 0.0005, tip: 0, lift: 1 }, wheelStation(), 1.5, { spin: 0.003 }), bill({ R: 0.9, a: 15.3, th: r() * TAU, w: 0.0003, tip: 0, lift: 0.9 }, portal(), 2, { spin: -0.008 }));
+    const wh = bill({ R: 1, a: 11.2, th: r() * TAU, w: 0.0011, tip: 0, lift: 0.5, swim: 1 }, whale(r), 1.25, { bob: 0.16 }); stops.push(wh);
+    for (const [c, a] of [['#ff9a5c', 6.6], ['#ffd65c', 5], ['#ff8ad0', 8.1], ['#7ee0a0', 12.8]]) bill({ a, th: r() * TAU, w: 0.0013, tip: 0, lift: r.r(-0.7, 0.7) }, sat(c), 0.34, { bob: 0.05 });
+    const ct = tail(900, 200, ['150,240,255', '190,170,255', '255,255,255']); // two comets on long loops, tails pointing away from the sun
+    for (let i = 0; i < 2; i++) put({ comet: 1, th: r() * TAU, w: 0.0021, tw: r() * TAU, draw(g, P) { const s = px(this, P), dx = this.cx - sun.cx, dy = -(this.cy - sun.cy), a = Math.atan2(dy, dx) + Math.PI, z = (1.6 * s.k) / 900; if (!seen(s, 950 * z, P)) return; g.globalAlpha = soften(this); g.setTransform(Math.cos(a) * z, Math.sin(a) * z, -Math.sin(a) * z, Math.cos(a) * z, s.x, s.y); g.drawImage(ct, -800, -100); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; } });
+    // route: the big sights in a shuffled ring, planets and oddities taking turns
+    for (let i = stops.length - 1; i > 0; i--) { const j = (r() * (i + 1)) | 0; [stops[i], stops[j]] = [stops[j], stops[i]]; }
+    const a = r() * TAU, pos = [Math.cos(a) * 9, 2.6, Math.sin(a) * 9], look = [Math.sin(a) * 2.6, 0, -Math.cos(a) * 2.6];
+    this.sys = { bodies: out, solid: out.filter((o) => o.R && !o.of), stops, i: 0, until: 420, t: null, pos, p1: pos.slice(), look, l1: look.slice(), yaw: 0, pitch: 0, r, dust: Array.from({ length: 150 }, () => [r() * 9, r() * 6, r() * 9, r.r(0.5, 1.4)]) };
+    P.sys = this.sys; return { props: out, gate: null };
   },
-  tick(P, props, t) { const { cx, sx } = this.sys; for (const o of props) if (o.w && !o.of) { const q = o.th + t * o.w; o.x = cx + Math.cos(q) * o.a * sx; o.d = CD - Math.sin(q) * o.a * DK; } for (const o of props) if (o.of) { const q = o.th + t * o.w; o.x = o.of.x + Math.cos(q) * o.a * P.fit; o.up = -Math.sin(q) * o.a * 0.22; o.d = o.of.d - Math.sin(q) * 0.02; } },
+  /** where everything is, then where the camera is, then everything as the camera sees it */
+  tick(P, props, t) {
+    const S = P.sys, dt = S.t == null ? 1 : clamp(t - S.t, 0, 6); S.t = t;
+    for (const o of S.bodies) { if (o.of) continue; const q = (o.th || 0) + t * (o.w || 0);
+      if (o.comet) { const e = 13 * Math.cos(q), f = 5 * Math.sin(q), c = Math.cos(o.tw), s = Math.sin(o.tw); o.pos = [(e - 9) * c - f * s, 1.2 * Math.sin(q * 2), (e - 9) * s + f * c]; }
+      else if (o.a) o.pos = [Math.cos(q) * o.a, (o.lift || 0) + Math.sin(q + o.a) * o.tip * 0.5, Math.sin(q) * o.a]; }
+    for (const o of S.bodies) if (o.of) { const q = o.th + t * o.w; o.pos = [o.of.pos[0] + Math.cos(q) * o.a, o.of.pos[1] + Math.sin(q) * o.a * o.tip, o.of.pos[2] + Math.sin(q) * o.a]; }
+    // the flight: glide to the next sight, swing round it with the sight to one side, go on
+    if (t > S.until) { const from = S.pos; let best = 1e9, n = S.i; for (let k = 1; k <= 4; k++) { const j = (S.i + k) % S.stops.length, q = len(V(S.stops[j].pos, from, -1)); if (q < best) { best = q; n = j; } } if (n !== S.i + 1) { const m = (S.i + 1) % S.stops.length; [S.stops[m], S.stops[n]] = [S.stops[n], S.stops[m]]; } S.i = (S.i + 1) % S.stops.length; const b = S.stops[S.i], v = V(from, b.pos, -1); S.goal = b; S.a0 = Math.atan2(v[2], v[0]); S.t0 = t; S.turn = S.r() < 0.5 ? -1 : 1; S.up = S.r.r(-0.25, 0.6); S.until = t + 820 + best * 22; }
+    if (S.goal) {
+      const b = S.goal, u = (t - S.t0) / (S.until - S.t0), a = S.a0 + S.turn * 2.1 * u, D = b.R * 1.9 + 1.7, side = [Math.sin(a), 0, -Math.cos(a)], k1 = 1 - Math.exp(-0.011 * dt), k2 = 1 - Math.exp(-0.016 * dt);
+      const want = V(b.pos, [Math.cos(a) * D, S.up * (b.R + 0.6), Math.sin(a) * D], 1), at = V(b.pos, side, S.turn * (b.R * 0.75 + 0.35)); let dv = V(want, S.p1, -1), m = len(dv) * k1, top = 0.05 * dt; S.p1 = V(S.p1, dv, m > top ? (k1 * top) / m : k1); S.pos = V(S.pos, V(S.p1, S.pos, -1), k2);
+      S.l1 = V(S.l1, V(at, S.l1, -1), k1); S.look = V(S.look, V(S.l1, S.look, -1), k2);
+    }
+    for (const o of S.solid) { const v = V(S.pos, o.pos, -1), q = len(v) || 1, min = o.R * 1.25 + 0.95; if (q < min) S.pos = V(S.pos, v, (min - q) / q); } // never into a planet: slide round it
+    const f = V(S.look, S.pos, -1), L = len(f) || 1; const yaw = Math.atan2(f[0], f[2]); S.yaw += Math.atan2(Math.sin(yaw - S.yaw), Math.cos(yaw - S.yaw)); S.pitch = clamp(Math.asin(f[1] / L), -0.55, 0.55);
+    const cy = Math.cos(S.yaw), sy = Math.sin(S.yaw), cp = Math.cos(S.pitch), sp = Math.sin(S.pitch), cam = P.cam || 0;
+    for (const o of S.bodies) { const v = V(o.pos, S.pos, -1), fw = v[0] * sy + v[2] * cy, z = fw * cp + v[1] * sp; o.cx = v[0] * cy - v[2] * sy; o.cy = v[1] * cp - fw * sp; o.d = z; if (o.swim) { const q = o.th + t * o.w; o.face = -Math.sin(q) * cy - Math.cos(q) * sy > 0 ? -1 : 1; } o.x = o.cx + cam; if (o.d < 0.35) { o.d = 99; o.cx = 1e4; } }
+  },
+  /** the far sky turns with the camera: the picture and its mirror image, joined, go round once per full turn */
+  sky(g, P) { const B = P.back, k = 1.24, w = B.width * k, h = P.h * k, S = P.sys, per = 2 * w, o = (((S.yaw / TAU) * per) % per + per) % per, y = -(h - P.h) * (0.5 - S.pitch * 0.8); for (let i = 0, x = -o; x < P.w; i++, x += w) { if (x + w < 0) continue; if (i % 2) { g.setTransform(-1, 0, 0, 1, x + w, y); g.drawImage(B, 0, 0, w, h); } else { g.setTransform(1, 0, 0, 1, x, y); g.drawImage(B, 0, 0, w, h); } } g.setTransform(1, 0, 0, 1, 0, 0); },
   init(W, H, r) {
     const hl = sprite(128, 128, (g) => { g.fillStyle = rad(g, 64, 64, 64, [[0, 'rgba(235,240,255,.3)'], [0.5, 'rgba(215,222,255,.17)'], [1, 'rgba(200,210,255,0)']]); g.fillRect(0, 0, 128, 128); });
     const star = sprite(64, 64, (g) => { g.fillStyle = rad(g, 32, 32, 22, [[0, 'rgba(255,255,230,1)'], [0.3, 'rgba(255,240,170,.45)'], [1, 'rgba(255,230,170,0)']]); g.fillRect(0, 0, 64, 64); g.fillStyle = '#fffdf0'; g.beginPath(); for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, q = i % 2 ? 4 : 31; g.lineTo(32 + Math.cos(a) * q, 32 + Math.sin(a) * q); } g.fill(); });
     return { halo: hl, star, met: tail(420, 50, ['255,220,130', '255,140,180', '255,255,255']), s: Array.from({ length: 44 }, () => [r(), r(), r.r(0.5, 1.6), r() * 6]), m: Array.from({ length: 4 }, (_, i) => [r(), r.r(0.0012, 0.0019), i * 0.25 + r() * 0.15, r()]) };
   },
-  behind(g, W, H, t, A) {
-    const u = Math.max(W, H) / 1000; for (const [x, y, s, p] of A.s) { const k = 0.5 + 0.5 * Math.sin(t * 0.035 * (0.6 + s * 0.4) + p), w = 26 * s * u * (0.7 + 0.5 * k); g.globalAlpha = 0.25 + 0.75 * k; g.drawImage(A.star, x * W - w / 2, y * H - w / 2, w, w); } g.globalAlpha = 1;
+  behind(g, W, H, t, A, _, P) {
+    const S = P.sys, u = Math.max(W, H) / 1000, span = W * 1.3, off = S.yaw * P.U * 0.8; for (const [x, y, s, p] of A.s) { const k = 0.5 + 0.5 * Math.sin(t * 0.035 * (0.6 + s * 0.4) + p), w = 26 * s * u * (0.7 + 0.5 * k), X = (((x * span - off) % span) + span) % span - W * 0.15; g.globalAlpha = 0.25 + 0.75 * k; g.drawImage(A.star, X - w / 2, y * H * 1.1 + S.pitch * P.U * 0.6 - w / 2, w, w); } g.globalAlpha = 1;
+    const cy = Math.cos(S.yaw), sy = Math.sin(S.yaw), cp = Math.cos(S.pitch), sp = Math.sin(S.pitch), m = (v, n) => (((v % n) + n) % n) - n / 2; g.fillStyle = '#e8f0ff'; // star dust close by: this is what makes it feel like flying
+    for (const [a, b, c, s] of S.dust) { const x = m(a - S.pos[0], 9), y = m(b - S.pos[1], 6), z = m(c - S.pos[2], 9), fw = x * sy + z * cy, d = fw * cp + y * sp; if (d < 0.25) continue; const X = W / 2 + ((x * cy - z * sy) * P.U) / d, Y = H * MID - ((y * cp - fw * sp) * P.U) / d, q = Math.min(5, (s * 1.5) / d) * u; g.globalAlpha = clamp((4.5 - d) / 2, 0, 0.8); g.fillRect(X, Y, q + 0.6, q + 0.6); } g.globalAlpha = 1;
     for (const [x, v, o, y] of A.m) { const c = t * v + o, q = (c % 1) / 0.16, n = Math.floor(c); if (q > 1) continue; const X = ((x + n * 0.618) % 1) * W * 0.9 + q * W * 0.3, Y = ((y + n * 0.38) % 1) * H * 0.5 + q * W * 0.17, z = 0.42 * u; g.globalAlpha = Math.sin(q * Math.PI); g.setTransform(0.87 * z, 0.5 * z, -0.5 * z, 0.87 * z, X, Y); g.drawImage(A.met, -395, -25); } g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
   },
   front() {},

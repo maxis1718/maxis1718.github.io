@@ -8,7 +8,7 @@ import { space } from './space.js';
 import { Beast, bake, valid } from './beast.js';
 
 export const WORLDS = { sea, savanna, city, space };
-export const CAP = 12;
+export const CAP = 10, ROOMY = 0.04, PACKED = 0.11;
 const SLICES = [4.4, 3.3, 2.4, 1.7];
 
 export class Stage {
@@ -53,23 +53,27 @@ export class Stage {
     try {
       const b = await bake(o); if (!this.alive) return;
       const here = this.beasts.filter((q) => !q.leaving); if (here.length >= CAP) here[0].leave();
-      this.beasts.push(new Beast(o, b, this, true)); this.sfx(this.S.enter); setTimeout(() => this.sfx('critter', { v: b.rig.def.voice }), 500);
+      this.beasts.push(new Beast(o, b, this, true)); this.sfx(this.S.enter); setTimeout(() => this.sfx('critter', { v: b.rig.def.voice, k: o.a }), 500);
     } catch (e) { console.warn('drawing skipped', e); } finally { this.busy = false; this.cool = 110; }
   }
-  tap(cx, cy) { const r = this.c.getBoundingClientRect(), x = ((cx - r.left) / r.width) * this.w, y = ((cy - r.top) / r.height) * this.h; let best = null; for (const b of this.beasts) if (b.at && Math.hypot(b.at.x - x, b.at.y - y) < b.at.r + 12 && (!best || b.d < best.d)) best = b; if (best) { best.poke(); this.sfx('critter', { v: best.def.voice }); } return best; }
+  tap(cx, cy) { const r = this.c.getBoundingClientRect(), x = ((cx - r.left) / r.width) * this.w, y = ((cy - r.top) / r.height) * this.h; let best = null; for (const b of this.beasts) if (b.at && Math.hypot(b.at.x - x, b.at.y - y) < b.at.r + 12 && (!best || b.d < best.d)) best = b; if (best) { best.poke(); this.sfx('critter', { v: best.def.voice, k: best.key }); } return best; }
   // ---------- frame ----------
+  /** how much of the picture the friends cover, 0..1+ (big city cars and near friends count for more; eased, so nobody flickers in and out) */
+  crowding(dt) { let a = 0; for (const b of this.beasts) if (!b.leaving) { const q = (b.size * this.U) / b.d; a += q * q * 0.6; } const c = a / (this.w * this.h); this.crowd = this.crowd == null ? c : this.crowd + (c - this.crowd) * Math.min(1, dt / 240); return this.crowd; }
+  /** first in, first out: the fuller the picture, the sooner the oldest heads off (2.5 minutes when airy, 40 seconds when packed). A handful always stays. */
+  recycle(dt) { const c = this.crowding(dt), here = this.beasts.filter((b) => !b.leaving); this.rest = (this.rest || 0) - dt; if (here.length <= 4 || this.rest > 0) return; const k = clamp((c - ROOMY) / (PACKED - ROOMY), 0, 1), stay = 60 * (150 - 110 * k); if (this.t - here[0].born > stay) { here[0].leave(); this.rest = 60 * 7; } }
   step(dt) {
     this.t += dt; this.cam = Math.sin(this.t * 0.0036) * 0.085 + Math.sin(this.t * 0.0013) * 0.035; if (this.S.side) this.cam = 0; this.cool -= dt;
     if (this.queue.length && !this.busy && this.cool <= 0) this.admit();
-    for (const b of this.beasts) b.update(dt); if (this.beasts.some((b) => b.gone)) this.beasts = this.beasts.filter((b) => !b.gone);
+    this.recycle(dt); for (const b of this.beasts) b.update(dt); if (this.beasts.some((b) => b.gone)) this.beasts = this.beasts.filter((b) => !b.gone);
   }
   draw() {
     const g = this.g, { w, h, hz, gh, U, t } = this, cam = this.cam || 0; g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = true;
-    g.drawImage(this.back, -this.pad / 2 - (cam * U) / 14, 0); this.S.behind(g, w, h, t, this.air, -this.pad / 2 - (cam * U) / 14); // last: how far the back canvas is shifted
+    if (this.S.tick) this.S.tick(this, this.props, t); if (this.S.sky) this.S.sky(g, this); else g.drawImage(this.back, -this.pad / 2 - (cam * U) / 14, 0); this.S.behind(g, w, h, t, this.air, -this.pad / 2 - (cam * U) / 14, this); // last: how far the back canvas is shifted
    
     const N = this.ground ? 44 : 0; for (let i = 0; i < N; i++) { const y0 = Math.floor((gh * i * i) / (N * N)), y1 = Math.ceil((gh * (i + 1) * (i + 1)) / (N * N)); if (y1 <= y0) continue; const d = gh / ((y0 + y1) / 2); g.drawImage(this.ground, 0, y0, this.ground.width, y1 - y0, -this.pad - (cam * U) / d, hz + y0, this.ground.width, y1 - y0); }
     if (this.S.onGround) this.S.onGround(g, this, this.air);
-    const list = this.beasts.slice().sort((a, b) => b.d - a.d); let p = 0, q = 0, f = 0; const P = this.props; if (this.S.tick) { this.S.tick(this, P, t); P.sort((a, b) => b.d - a.d); }
+    const list = this.beasts.slice().sort((a, b) => b.d - a.d); let p = 0, q = 0, f = 0; const P = this.props; if (this.S.tick) P.sort((a, b) => b.d - a.d);
     while (p < P.length || q < list.length) {
       const prop = q >= list.length || (p < P.length && P[p].d >= list[q].d), d = prop ? P[p].d : list[q].d;
       while (f < this.fogs.length && d < SLICES[f]) { g.drawImage(this.fogs[f], 0, 0, w, h); f++; }
