@@ -14,6 +14,16 @@ ok(await ps[1].evaluate(() => { const b = document.querySelector('#note'), a = b
 const k0 = await ps[0].evaluate(() => __dp.draw.card(__dp.draw.at));
 await ps[0].evaluate(() => { const I = __dp.input; I.push({ t: 'down', id: 1, x: 200, y: 200 }); I.push({ t: 'move', id: 1, x: 80, y: 200 }); I.push({ t: 'up', id: 1, x: 80, y: 200 }); }); await s(500);
 ok(await ps[0].evaluate((k) => __dp.draw.at === 1 && __dp.draw.card(1) !== k, k0), 'swipe shows another friend');
+const dir = await ps[0].evaluate(async () => { // where is each card on screen during and after a swipe to the left?
+  const d = __dp.draw, c = d.app, seen = [], real = d.line.bind(d); const g = { __proto__: null }; const ctx = document.createElement('canvas').getContext('2d'), di = ctx.drawImage.bind(ctx); let log = null;
+  ctx.drawImage = (im, x, y, w) => { if (log && w) log.push([im, x + w / 2]); return di(im, x, y, im.width, im.height); };
+  const pos = (i) => { log = []; d.draw(ctx); const r = log.find(([im]) => im === d.line(d.card(i))); log = null; return r ? r[1] / c.W : null; };
+  d.slideX = 0; while (d.card(d.at) === d.card(d.at + 1)) d.at++; const at = d.at;
+  d.onEvent({ t: 'down', id: 5, x: c.W * .8, y: 200 }); d.onEvent({ t: 'move', id: 5, x: c.W * .4, y: 200 }); const cur = pos(at), nxt = pos(at + 1);
+  d.onEvent({ t: 'up', id: 5, x: c.W * .4, y: 200 }); const nxt2 = pos(at + 1); for (let i = 0; i < 120; i++) d.update(1, []); const end = pos(at + 1);
+  d.move(-1); const back = pos(at); for (let i = 0; i < 120; i++) d.update(1, []); return { cur, nxt, nxt2, end, back, ok: d.at === at };
+});
+ok(dir.cur < 0.2 && dir.nxt > 0.8 && Math.abs(dir.nxt - dir.nxt2) < 0.05 && Math.abs(dir.end - 0.5) < 0.03 && (dir.back === null || dir.back < 0) && dir.ok, 'swipe left: current leaves left, next comes from the right, no jump ' + JSON.stringify(dir));
 await h.click('#start'); await s(300); ok(!(await h.isVisible('#lobby')), 'start hides the QR');
 const paint = async (p) => { await p.click('#go'); await s(300); await p.evaluate(() => __dp.draw.autoColour()); };
 const send = (p) => p.evaluate(() => { const d = __dp.draw, r = d.L.next; __dp.input.push({ t: 'down', id: 1, x: r.x + 20, y: r.y + 20 }); __dp.input.push({ t: 'up', id: 1, x: r.x + 20, y: r.y + 20 }); });

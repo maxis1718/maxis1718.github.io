@@ -18,7 +18,8 @@ export class PaintGame extends ZooGame {
   begin(hab) { if (this.hab !== hab) { this.hab = hab; this.deck = []; this.at = 0; } this.openPick(); }
   card(i) { while (this.deck.length <= i) { let s = shuffle(FRIENDS[this.hab]); if (this.deck.length && s[0] === this.deck.at(-1)) s.push(s.shift()); this.deck.push(...s); } return this.deck[i]; }
   openPick() { this.state = 'pick'; this.ptr = null; this.card(this.at); this.slideX = 0; this.vx = 0; this.on.state('pick'); }
-  move(n) { if (this.state !== 'pick' || (n < 0 && !this.at)) { this.vx = 0; return; } this.at += n; this.slideX += n * this.app.W; this.app.sfx('flip'); }
+  // slideX = how far the row has been pulled to the left: finger left -> row goes left, the next friend comes in from the right
+  move(n) { if (this.state !== 'pick' || (n < 0 && !this.at)) { this.vx = 0; return; } this.at += n; this.slideX -= n * this.app.W; this.app.sfx('flip'); }
   choose() { if (this.state !== 'pick') return; this.app.sfx('select'); this.openPaint(this.card(this.at));  this.on.state('paint'); }
   line(key) {
     const d = Math.min(this.level(), 3), k = key + d; let c = this.art.get(k);
@@ -65,7 +66,7 @@ export class PaintGame extends ZooGame {
     if (this.state === 'pick') {
       const top = a.safeTop, bot = H - this.app.footer, h = bot - top;
       for (let k = -1; k <= 1; k++) {
-        const i = this.at + k; if (i < 0) continue; const c = this.line(this.card(i)), z = clamp(Math.floor(Math.min((W * 0.94) / c.width, (h * 0.94) / c.height)), 1, 6), x = W / 2 + k * W + this.slideX, w = c.width * z, hh = c.height * z;
+        const i = this.at + k; if (i < 0) continue; const c = this.line(this.card(i)), z = clamp(Math.floor(Math.min((W * 0.94) / c.width, (h * 0.94) / c.height)), 1, 6), x = W / 2 + k * W - this.slideX, w = c.width * z, hh = c.height * z;
         if (x + w / 2 < 0 || x - w / 2 > W) continue; const y = top + h / 2;
         ctx.globalAlpha = 0.13; ctx.fillStyle = '#2b2622'; ctx.beginPath(); ctx.ellipse(x, y + hh / 2 + 5, w * 0.34, 5, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
         ctx.drawImage(c, R(x - w / 2), R(y - hh / 2), w, hh); // pixel art: stands still, whole pixels, never tilted (tilting makes lines crawl)
