@@ -23,7 +23,7 @@ if (!ANIMALS.jelly) {
 for (const k in VEHICLES) ANIMALS[k] ||= VEHICLES[k];
 export { ANIMALS };
 export const FRIENDS = { sea: [...HABITATS.sea, 'jelly'], savanna: [...HABITATS.savanna], city: Object.keys(VEHICLES).filter((k) => VEHICLES[k].hab === 'city'), space: Object.keys(VEHICLES).filter((k) => VEHICLES[k].hab === 'space') };
-export const NAMES = { lion: '獅子', elephant: '大象', giraffe: '長頸鹿', zebra: '斑馬', rabbit: '兔子', rhino: '犀牛', fish: '小魚', whale: '鯨魚', octopus: '章魚', turtle: '海龜', dolphin: '海豚', crab: '螃蟹', jelly: '水母', car: '汽車', truck: '卡車', digger: '挖土機', plane: '飛機', bus: '公車', firetruck: '消防車', rocket: '火箭', ufo: '飛碟', shuttle: '太空梭', station: '太空站', astro: '太空人', starship: '星際飛船' };
+export const NAMES = { lion: '獅子', elephant: '大象', giraffe: '長頸鹿', zebra: '斑馬', rabbit: '兔子', rhino: '犀牛', fish: '小魚', whale: '鯨魚', octopus: '章魚', turtle: '海龜', dolphin: '海豚', crab: '螃蟹', jelly: '水母', car: '汽車', truck: '卡車', digger: '挖土機', plane: '飛機', bus: '公車', firetruck: '消防車', police: '警車', ambulance: '救護車', dumper: '翻斗車', mixer: '水泥車', train: '火車', jumbo: '大客機', biplane: '雙翼機', heli: '直升機', rocket: '火箭', ufo: '飛碟', shuttle: '太空梭', station: '太空站', astro: '太空人', starship: '星際飛船' };
 const ADJ = ['愛笑', '貪睡', '愛跳舞', '肚子餓', '害羞', '愛唱歌', '超勇敢', '軟綿綿', '圓滾滾', '愛冒險', '好奇', '慢吞吞', '愛打滾', '亮晶晶', '笑咪咪'];
 const ADJ_CITY = ['愛兜風', '笑咪咪', '超勇敢', '愛唱歌', '亮晶晶', '愛冒險', '好奇', '慢吞吞', '愛幫忙', '圓滾滾', '力氣大', '跑得快', '愛按喇叭', '肚子餓'];
 const ADJ_SPACE = ['亮晶晶', '超勇敢', '愛冒險', '好奇', '愛旅行', '愛轉圈圈', '飛得快', '笑咪咪', '愛唱歌', '慢吞吞', '愛數星星', '圓滾滾', '貪睡', '肚子餓'];
@@ -114,7 +114,7 @@ export class Beast {
     if (k < 0.42 && W.gate && !this.floor && this.size < 0.5 * W.fitA) { // through the cave
       const q = W.gate, s = this.x < q.x ? -1 : 1; this.goal(q.x - s * 0.02, q.d + 0.9, q.y * 1.6, () => this.goal(q.x, q.d, q.y, () => { this.wait = rr(40, 130); this.goal(q.x + rr(-0.1, 0.1), q.d - 1, q.y * 1.1); })); return;
     }
-    if (this.key === 'plane' && Math.random() < 0.4) this.loop = 1;
+    if ((this.key === 'plane' || this.key === 'biplane') && Math.random() < 0.4) this.loop = 1;
     const p = this.openSpot(); this.goal(p.x, p.d, p.y);
   }
   leave() { if (this.leaving) return; this.leaving = 1; this.wait = 0; const d = this.lock ? this.d : Math.min(this.W.far, clamp(this.d, 1.4, 3.2)), s = this.lock || (this.x >= 0 ? 1 : -1); this.goal(s * (this.W.vis(d) + this.size * 1.4), d, this.y); }
@@ -145,7 +145,7 @@ export class Beast {
   draw(g) {
     const W = this.W, s = W.screen(this.x, this.d, this.y), px = (this.size * W.U) / this.d; if (this.loop > 0) { const a = (1 - this.loop) * TAU; s.x += Math.sin(a) * px * 0.55 * this.face; s.y -= (1 - Math.cos(a)) * px * 0.55; } if (s.x < -px * 1.5 || s.x > W.w + px * 1.5) return;
     const k = px / (100 * K), { P, base } = pose(this, this.rig), b = this.rig.box;
-    if (VEHICLES[this.key]) this.rig.parts.forEach((p, i) => { const q = P[i], t = this.t; switch (p.pd.role) { case 'wheel': q.rot = this.roll; break; case 'body': q.dy = this.mv === 'drive' ? Math.sin(t * 0.3) * 0.9 * (0.3 + this.v) : 0; break; case 'boom': q.rot = Math.sin(t * 0.03) * 0.16 - 0.06; break; case 'stick': q.rot = Math.sin(t * 0.03 + 1.1) * 0.24; break; case 'bucket': q.rot = Math.sin(t * 0.03 + 2.2) * 0.4; break; case 'flame': q.sx = 0.8 + 0.22 * Math.sin(t * 0.9) * Math.sin(t * 0.37) + 0.3 * this.v; break; case 'dish': q.rot = Math.sin(t * 0.025) * 0.3; break; case 'prop': q.sy = Math.cos(t * 0.9); break; case 'ladder': q.rot = -Math.max(0, Math.sin(t * 0.012)) * 0.22 - (this.happy > 0 ? 0.2 : 0); } });
+    if (VEHICLES[this.key]) this.rig.parts.forEach((p, i) => { const q = P[i], t = this.t; switch (p.pd.role) { case 'wheel': q.rot = this.roll; break; case 'body': q.dy = this.mv === 'drive' ? Math.sin(t * 0.3) * 0.9 * (0.3 + this.v) : 0; break; case 'boom': q.rot = Math.sin(t * 0.03) * 0.16 - 0.06; break; case 'stick': q.rot = Math.sin(t * 0.03 + 1.1) * 0.24; break; case 'bucket': q.rot = Math.sin(t * 0.03 + 2.2) * 0.4; break; case 'flame': q.sx = 0.8 + 0.22 * Math.sin(t * 0.9) * Math.sin(t * 0.37) + 0.3 * this.v; break; case 'dish': q.rot = Math.sin(t * 0.025) * 0.3; break; case 'prop': q.sy = Math.cos(t * 0.9); break; case 'rotor': { const k = Math.cos(t * 0.55); q.sx = (k < 0 ? -1 : 1) * (0.34 + 0.66 * Math.abs(k)); break; } case 'siren': q.sy = 1 + 0.16 * Math.sin(t * 0.25); break; case 'drum': q.rot = Math.sin(t * 0.04) * 0.05; break; case 'tray': q.rot = -Math.max(0, Math.sin(t * 0.011) - 0.35) * 0.62 - (this.happy > 0 ? 0.15 : 0); break; case 'smoke': q.dy = Math.sin(t * 0.06) * 3; q.sx = q.sy = 1 + 0.14 * Math.sin(t * 0.09); break; case 'ladder': q.rot = -Math.max(0, Math.sin(t * 0.012)) * 0.22 - (this.happy > 0 ? 0.2 : 0); } });
     const near = 1 - this.away * 0.24, sx = (this.def.front ? 1 : this.turn) * near, bob = this.floor ? 0 : Math.sin(this.t * 0.035) * px * 0.025;
     const rot = (base.rot || 0) * (this.def.front ? 1 : Math.sign(this.turn)) || 1e-4, ax = b.x + b.w / 2, ay = this.floor ? Math.min(100 * K, b.y + b.h - 6) : b.y + b.h / 2;
     g.imageSmoothingEnabled = true;
