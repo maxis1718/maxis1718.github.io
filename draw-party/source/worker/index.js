@@ -1,7 +1,7 @@
 // draw-party rooms. One Durable Object per room: meta, players, drawings. The web pages live on GitHub Pages.
 import { DurableObject } from 'cloudflare:workers';
 
-const HABS = ['sea', 'savanna', 'city', 'space'];
+const HABS = ['sea', 'savanna', 'city', 'space', 'dino', 'polar', 'farm'];
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 const MAX_MSG = 200000;      // one encoded drawing is a few KB; this only stops junk
 const MAX_DRAWINGS = 1000;   // per room

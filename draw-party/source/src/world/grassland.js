@@ -9,6 +9,7 @@ const leg = (id, x, y, w, h, z, col, b, paw) => part(id, b ? 'legB' : 'legA', [x
 const stilt = (id, x, y, col, b, z = -1) => part(id, b ? 'legB' : 'legA', [x, y], z, [{ s: [l(3.4, x, y, x - 1, 97), l(3.4, x - 1, 97.500, x + 8, 98)], c: col, g: [['legs', 3]] }], { far: b });
 const on = (def) => ({ hab: 'savanna', ...def });
 
+export { e, c, rr, p, q, l, DARK, LEGS, eye, smile, blush, part, leg, stilt };
 export const GRASSLAND = {
   kangaroo: on({ move: 'hop', size: 1.1, voice: 'yip', parts: [
     part('tail', 'tail', [30, 74], -3, [{ s: q(36, 64, 20, 82, -2, 90, -12, 88, -10, 97, 10, 99, 36, 86), c: '#e0934f', g: [['body', 2]] }]),

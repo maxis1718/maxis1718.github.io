@@ -5,9 +5,12 @@ import { sea } from './sea.js';
 import { savanna } from './savanna.js';
 import { city } from './city.js';
 import { space } from './space.js';
+import { dino } from './dino.js';
+import { polar } from './polar.js';
+import { farm } from './farm.js';
 import { Beast, bake, valid } from './beast.js';
 
-export const WORLDS = { sea, savanna, city, space };
+export const WORLDS = { sea, savanna, dino, polar, farm, city, space };
 export const CAP = 10, ROOMY = 0.04, PACKED = 0.11;
 const SLICES = [4.4, 3.3, 2.4, 1.7];
 

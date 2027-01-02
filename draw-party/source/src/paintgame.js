@@ -5,7 +5,7 @@ import { FRIENDS } from './world/beast.js';
 
 const R = Math.round, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const TINT = { sea: ['#d3f1fb', '#a9dcf3'], savanna: ['#fff1cf', '#fbdba0'], city: ['#dcefff', '#cdebc4'], space: ['#ded6ff', '#b9b4f2'] };
+const TINT = { sea: ['#d3f1fb', '#a9dcf3'], savanna: ['#fff1cf', '#fbdba0'], dino: ['#e6f7c8', '#b6e3a0'], polar: ['#eef4ff', '#c4d8fb'], farm: ['#fff3c4', '#c9eb9a'], city: ['#dcefff', '#cdebc4'], space: ['#ded6ff', '#b9b4f2'] };
 const NOBADGE = { hidden: true, input: (e) => e, update() {}, draw() {} };
 
 export class PaintGame extends ZooGame {

@@ -2,7 +2,8 @@
 import qrcode from 'qrcode-generator';
 import jsQR from 'jsqr';
 import { createInput } from '../../../poke-park/source/src/core/input.js';
-import { createAudio } from '../../../poke-park/source/src/audio/engine.js';
+import { createAudio, addSong } from '../../../poke-park/source/src/audio/engine.js';
+import { songDino, songPolar, songFarm } from './songs.js';
 import { PaintGame } from './paintgame.js';
 import { Stage, WORLDS } from './world/stage.js';
 import { nickname, bake, Beast, portrait, friendOf, ANIMALS } from './world/beast.js';
@@ -10,13 +11,14 @@ import { makeVoices } from './voices.js';
 import { createRoom, roomInfo, connect } from './net.js';
 
 const $ = (s) => document.querySelector(s);
-const HAB = { sea: 'Ocean', savanna: 'Savanna', city: 'City', space: 'Space' }, HABS = Object.keys(HAB).filter((h) => WORLDS[h]);
+const HAB = { sea: 'Ocean', savanna: 'Savanna', dino: 'Dino', polar: 'Snow', farm: 'Farm', city: 'City', space: 'Space' }, HABS = Object.keys(HAB).filter((h) => WORLDS[h]);
 const store = { get(k) { try { return localStorage.getItem('drawparty.' + k); } catch (e) { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem('drawparty.' + k) : localStorage.setItem('drawparty.' + k, String(v)); } catch (e) {} } };
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const seed = () => (Math.random() * 2 ** 32) >>> 0;
 
 // ---------- sound ----------
+addSong('dino', songDino); addSong('polar', songPolar); addSong('farm', songFarm);
 let audio; try { audio = createAudio(); } catch (e) { audio = { unlock() {}, sfx() {}, bgm() {}, setMuted() {}, muted: false }; }
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} // newer iOS: sound also with the ring switch on silent
 audio.setMuted(store.get('muted') === '1');
@@ -185,7 +187,7 @@ async function open(hab) {
 function enterHost(code, key) {
   host.code = code; host.started = host.ran = false; $('#start').textContent = 'Start'; setUrl('?h=' + code); wait(true); $('#code').textContent = code; const url = roomUrl(code), q = qrcode(0, 'M'); q.addData(url); q.make();
   const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
-  $('#qr').innerHTML = `<svg viewBox="-3 -3 ${n + 6} ${n + 6}" shape-rendering="crispEdges"><path fill="#fff" d="M-3-3h${n + 6}v${n + 6}h-${n + 6}z"/><path fill="#1f1b18" d="${d}"/></svg>`; $('#url').textContent = url.replace(/^https?:\/\/|\?.*$/g, '').replace(/\/$/, '');
+  $('#qr').innerHTML = `<svg viewBox="-3 -3 ${n + 6} ${n + 6}" shape-rendering="crispEdges"><path fill="#fff" d="M-3-3h${n + 6}v${n + 6}h-${n + 6}z"/><path fill="#1f1b18" d="${d}"/></svg>`;
   $('#who').replaceChildren(); host.names = 0; let first = true;
   const late = patience(() => first && host.net, () => { leaveHost(); enterHost(code, key); });
   host.net = connect(code, { role: 'host', key }, {

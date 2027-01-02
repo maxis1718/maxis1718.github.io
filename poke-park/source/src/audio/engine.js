@@ -698,6 +698,8 @@ function compile(song) {
 }
 
 const SONGS = { park: songPark, paint: songPaint, balls: songBalls, memory: songMemory };
+/** other games may bring their own songs: make(kit) -> song, same shape as the ones above */
+export const addSong = (name, make) => { SONGS[name] = () => make({ harmony, leadWithEnds, only, tn, bn }); };
 // names from the sibling game still work
 const SONG_ALIAS = { title: 'park', play: 'balls', town: 'paint', route: 'balls', center: 'memory' };
 const JINGLES = { cheer: songCheer, big: songBig, question: songQuestion, levelup: songLevelup, done: songDone };

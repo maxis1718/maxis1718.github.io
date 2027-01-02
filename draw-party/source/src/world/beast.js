@@ -6,6 +6,9 @@ import { pose } from '../../../../poke-park/source/src/games/zoo/motion.js';
 import { mk, lin, grain, clamp, lerp, TAU } from './paint.js';
 import { start, drive } from './traffic.js';
 import { GRASSLAND } from './grassland.js';
+import { DINOS } from './dinos.js';
+import { POLAR } from './polarpals.js';
+import { FARM } from './farmyard.js';
 import { VEHICLES } from './vehicles.js';
 
 // one more friend for the sea
@@ -23,10 +26,10 @@ if (!ANIMALS.jelly) {
     ]) ] };
 }
 for (const k in VEHICLES) ANIMALS[k] ||= VEHICLES[k];
-for (const k in GRASSLAND) ANIMALS[k] ||= GRASSLAND[k];
+for (const set of [GRASSLAND, DINOS, POLAR, FARM]) for (const k in set) ANIMALS[k] ||= set[k];
 export { ANIMALS };
-export const FRIENDS = { sea: [...HABITATS.sea, 'jelly'], savanna: [...HABITATS.savanna, ...Object.keys(GRASSLAND), 'butterfly', 'parrot', 'owl', 'frog'], city: Object.keys(VEHICLES).filter((k) => VEHICLES[k].hab === 'city'), space: Object.keys(VEHICLES).filter((k) => VEHICLES[k].hab === 'space') };
-export const NAMES = { lion: '獅子', elephant: '大象', giraffe: '長頸鹿', zebra: '斑馬', rabbit: '兔子', rhino: '犀牛', fish: '小魚', whale: '鯨魚', octopus: '章魚', turtle: '海龜', dolphin: '海豚', kangaroo: '袋鼠', hippo: '河馬', croc: '鱷魚', ostrich: '鴕鳥', flamingo: '紅鶴', peacock: '孔雀', snake: '小蛇', hedgehog: '刺蝟', camel: '駱駝', butterfly: '蝴蝶', parrot: '鸚鵡', owl: '貓頭鷹', frog: '青蛙', crab: '螃蟹', jelly: '水母', scooter: '速克達', motorbike: '摩托車', car: '汽車', truck: '卡車', digger: '挖土機', plane: '飛機', bus: '公車', firetruck: '消防車', police: '警車', ambulance: '救護車', dumper: '翻斗車', mixer: '水泥車', train: '火車', jumbo: '大客機', biplane: '雙翼機', heli: '直升機', booster: '回收火箭', jetpack: '噴射太空人', rover: '月球車', lander: '登月小艇', scope: '太空望遠鏡', alien: '外星人', robot: '機器人', mothership: '飛碟母艦', startrain: '銀河列車', racer: '星際賽車', capsule: '返回艙', shootstar: '流星', planetpal: '小星球', rocket: '火箭', ufo: '飛碟', shuttle: '太空梭', station: '太空站', astro: '太空人', starship: '星際飛船' };
+export const FRIENDS = { sea: [...HABITATS.sea, 'jelly'], savanna: [...HABITATS.savanna, ...Object.keys(GRASSLAND), 'butterfly', 'parrot', 'owl', 'frog'], dino: Object.keys(DINOS), polar: [...Object.keys(POLAR), 'owl', 'rabbit'], farm: [...Object.keys(FARM), 'bee', 'butterfly', 'rabbit'], city: Object.keys(VEHICLES).filter((k) => VEHICLES[k].hab === 'city'), space: Object.keys(VEHICLES).filter((k) => VEHICLES[k].hab === 'space') };
+export const NAMES = { lion: '獅子', elephant: '大象', giraffe: '長頸鹿', zebra: '斑馬', rabbit: '兔子', rhino: '犀牛', fish: '小魚', whale: '鯨魚', octopus: '章魚', turtle: '海龜', dolphin: '海豚', kangaroo: '袋鼠', hippo: '河馬', croc: '鱷魚', ostrich: '鴕鳥', flamingo: '紅鶴', peacock: '孔雀', snake: '小蛇', hedgehog: '刺蝟', camel: '駱駝', butterfly: '蝴蝶', parrot: '鸚鵡', owl: '貓頭鷹', frog: '青蛙', trex: '暴龍', trike: '三角龍', brachio: '長頸龍', stego: '劍龍', ankylo: '甲龍', ptero: '翼龍', raptor: '迅猛龍', parasaur: '鴨嘴龍', spino: '棘龍', pachy: '厚頭龍', hatchling: '恐龍寶寶', penguin: '企鵝', polarbear: '北極熊', seal: '海豹', walrus: '海象', arcticfox: '北極狐', reindeer: '麋鹿', snowman: '雪人', mammoth: '長毛象', yeti: '雪怪', husky: '哈士奇', tractor: '拖拉機', cow: '乳牛', pig: '小豬', sheep: '綿羊', hen: '母雞', rooster: '公雞', duck: '小鴨', horse: '馬兒', goat: '山羊', puppy: '小狗', cat: '小貓', scarecrow: '稻草人', bee: '蜜蜂', crab: '螃蟹', jelly: '水母', scooter: '速克達', motorbike: '摩托車', car: '汽車', truck: '卡車', digger: '挖土機', plane: '飛機', bus: '公車', firetruck: '消防車', police: '警車', ambulance: '救護車', dumper: '翻斗車', mixer: '水泥車', train: '火車', jumbo: '大客機', biplane: '雙翼機', heli: '直升機', booster: '回收火箭', jetpack: '噴射太空人', rover: '月球車', lander: '登月小艇', scope: '太空望遠鏡', alien: '外星人', robot: '機器人', mothership: '飛碟母艦', startrain: '銀河列車', racer: '星際賽車', capsule: '返回艙', shootstar: '流星', planetpal: '小星球', rocket: '火箭', ufo: '飛碟', shuttle: '太空梭', station: '太空站', astro: '太空人', starship: '星際飛船' };
 const ADJ = ['愛笑', '貪睡', '愛跳舞', '肚子餓', '害羞', '愛唱歌', '超勇敢', '軟綿綿', '圓滾滾', '愛冒險', '好奇', '慢吞吞', '愛打滾', '亮晶晶', '笑咪咪'];
 const ADJ_CITY = ['愛兜風', '笑咪咪', '超勇敢', '愛唱歌', '亮晶晶', '愛冒險', '好奇', '慢吞吞', '愛幫忙', '圓滾滾', '力氣大', '跑得快', '愛按喇叭', '肚子餓'];
 const ADJ_SPACE = ['亮晶晶', '超勇敢', '愛冒險', '好奇', '愛旅行', '愛轉圈圈', '飛得快', '笑咪咪', '愛唱歌', '慢吞吞', '愛數星星', '圓滾滾', '貪睡', '肚子餓'];
@@ -71,7 +74,7 @@ function soft(src, P) { // anti-aliased edge, thicker ink line, round volume, ri
   return c;
 }
 
-const AIR = { glide: 1, fly: 1, flutter: 1 }; // up in the sky
+const AIR = { glide: 1, fly: 1, flutter: 1, buzz: 1 }; // up in the sky
 const rr = (a, b) => a + Math.random() * (b - a);
 /** Motion. World: x (sideways), d (distance, 1 = at the glass), y (height above the ground). */
 export class Beast {
@@ -123,7 +126,7 @@ export class Beast {
     const W = this.W, mv = this.mv; this.t += dt; this.happy = Math.max(0, this.happy - dt); if (this.spin > 0) this.spin = Math.max(0, this.spin - dt / 45); this.sq *= Math.pow(0.85, dt);
     this.blink -= dt; if (this.blink < -8) this.blink = rr(90, 300);
     if (this.road) { drive(this, dt); return; }
-    const pace = { swim: 0.0044, jet: 0.0027, walk: 0.0034, hop: 0.0046, crawl: 0.0024, drive: 0.0056, glide: 0.0062, fly: 0.0052, flutter: 0.0036 }[mv] * W.fit * (this.leaving ? 0.8 : 1) * (W.S.pace || 1);
+    const pace = { swim: 0.0044, jet: 0.0027, walk: 0.0034, hop: 0.0046, crawl: 0.0024, drive: 0.0056, glide: 0.0062, fly: 0.0052, flutter: 0.0036, buzz: 0.0042 }[mv] * W.fit * (this.leaving ? 0.8 : 1) * (W.S.pace || 1);
     let dx = this.tx - this.x, dd = (this.td - this.d) * 0.55, dy = this.ty - this.y; const L = Math.hypot(dx, dd, dy); this.life -= dt;
     let want = 0;
     if (this.wait > 0 && !this.leaving) this.wait -= dt;
@@ -148,6 +151,7 @@ export class Beast {
     const W = this.W, s = W.screen(this.x, this.d, this.y), px = (this.size * W.U) / this.d; if (this.loop > 0) { const a = (1 - this.loop) * TAU; s.x += Math.sin(a) * px * 0.55 * this.face; s.y -= (1 - Math.cos(a)) * px * 0.55; } if (s.x < -px * 1.5 || s.x > W.w + px * 1.5) return;
     const k = px / (100 * K), { P, base } = pose(this, this.rig), b = this.rig.box;
     if (VEHICLES[this.key]) this.rig.parts.forEach((p, i) => { const q = P[i], t = this.t; switch (p.pd.role) { case 'wheel': q.rot = this.roll; break; case 'body': q.dy = this.mv === 'drive' ? Math.sin(t * 0.3) * 0.9 * (0.3 + this.v) : 0; break; case 'boom': q.rot = Math.sin(t * 0.03) * 0.16 - 0.06; break; case 'stick': q.rot = Math.sin(t * 0.03 + 1.1) * 0.24; break; case 'bucket': q.rot = Math.sin(t * 0.03 + 2.2) * 0.4; break; case 'flame': q.sx = 0.8 + 0.22 * Math.sin(t * 0.9) * Math.sin(t * 0.37) + 0.3 * this.v; break; case 'jet': q.sy = 0.8 + 0.22 * Math.sin(t * 0.9) * Math.sin(t * 0.37) + 0.3 * this.v; break; case 'dish': q.rot = Math.sin(t * 0.025) * 0.3; break; case 'prop': q.sy = Math.cos(t * 0.9); break; case 'rotor': { const k = Math.cos(t * 0.55); q.sx = (k < 0 ? -1 : 1) * (0.34 + 0.66 * Math.abs(k)); break; } case 'siren': q.sy = 1 + 0.16 * Math.sin(t * 0.25); break; case 'drum': q.rot = Math.sin(t * 0.04) * 0.05; break; case 'tray': q.rot = -Math.max(0, Math.sin(t * 0.011) - 0.35) * 0.62 - (this.happy > 0 ? 0.15 : 0); break; case 'smoke': q.dy = Math.sin(t * 0.06) * 3; q.sx = q.sy = 1 + 0.14 * Math.sin(t * 0.09); break; case 'ladder': q.rot = -Math.max(0, Math.sin(t * 0.012)) * 0.22 - (this.happy > 0 ? 0.2 : 0); } });
+    else if (this.mv === 'drive') this.rig.parts.forEach((p, i) => { if (p.pd.role === 'wheel') P[i].rot = this.roll; }); // the farm's tractor
     const near = 1 - this.away * 0.24, sx = (this.def.front ? 1 : this.turn) * near, bob = this.floor ? 0 : Math.sin(this.t * 0.035) * px * 0.025;
     const rot = ((base.rot || 0) + (this.slope || 0) * (this.road ? this.dir : 0)) * (this.def.front ? 1 : Math.sign(this.turn)) || 1e-4, ax = b.x + b.w / 2, ay = this.floor ? Math.min(100 * K, b.y + b.h - 6) : b.y + b.h / 2;
     g.imageSmoothingEnabled = true;
