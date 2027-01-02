@@ -5,7 +5,8 @@ import { rng, mk, lin, rad, ell, blob, light, sprite, brush, rule, puff, ridge, 
 import { leaves, limb, bark, sky, drawSky } from './savanna.js';
 
 import { put as spr, mod, glow, balloon } from './decor.js';
-import { HIGH, wrap, PER, CROSS, UP, DN, RAMP, upAt, downAt, ease01 } from './traffic.js';
+import { highOf, MID, ODD, DIG, kindOf, deckY, ducks, wrap, PER, CROSS, UP, DN, RAMP, upAt, downAt, ease01 } from './traffic.js';
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const INK = '84,70,96', MIST = '206,234,240';
 const LIT = ['#ffe08a', '#ffd166', '#fff0b8'], DIM = ['#7cc4ee', '#5fb0e2', '#9ad6f5'];
 const wash = (g, x, y, w, h, col, r) => { g.fillStyle = col; g.fillRect(x, y, w, h); g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); for (let i = 0; i < 4; i++) puff(g, x + r() * w, y + r() * h, w * 0.4, h * 0.22, r.pick(['120,90,130', '255,252,236', '255,240,210']), 0.12, r, 3); g.restore(); };
@@ -114,21 +115,22 @@ function back(W, H, hz, r) { // only the sky stands still
   ridge(g, W, r, { base: b, amp: H * 0.2, n: 4, top: '112,176,214', mid: '150,204,224', haze: MIST, w0: 0.06, w1: 0.12 }); return c;
 }
 // ---------- flyover ----------
-const view = (P) => { const cam = P.t * P.pan, { w, hz, gh, U } = P; return { cam, H: P.deckH, sx: (X, d) => w / 2 + ((X - cam) * U) / d, sy: (d, y = 0) => hz + (gh - y * U) / d, rep: (step, off, d, f) => { const v = P.vis(d); for (let n = Math.floor((cam - v - off) / step) - 1, X; (X = n * step + off) < cam + v + step; n++) f(X, n); } }; };
+const view = (P) => { const cam = P.t * P.pan, { w, hz, gh, U } = P; return { cam, H: P.high, Y: (X) => deckY(P, X), sx: (X, d) => w / 2 + ((X - cam) * U) / d, sy: (d, y = 0) => hz + (gh - y * U) / d, rep: (step, off, d, f) => { const v = P.vis(d); for (let n = Math.floor((cam - v - off) / step) - 1, X; (X = n * step + off) < cam + v + step; n++) f(X, n); } }; };
 const poly = (g, col, p) => { g.fillStyle = col; g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.fill(); };
 const PASTEL = ['#ff9ac0', '#ffc37a', '#ffe27a', '#a6e38c', '#8fdcf0', '#a9b8ff', '#d3a9ff'];
 function pillar(g, x, y0, y1, w) { g.fillStyle = lin(g, x - w / 2, 0, x + w / 2, 0, [[0, '#ffffff'], [0.45, '#eceafc'], [1, '#b9b2e0']]); g.fillRect(x - w / 2, y0, w, y1 - y0); poly(g, '#dcd8f6', [[x - w * 1.5, y0], [x + w * 1.5, y0], [x + w / 2, y0 + w * 1.3], [x - w / 2, y0 + w * 1.3]]); ell(g, x, y1, w * 0.85, w * 0.24, '#b9b2e0'); }
 function deck(g, P) {
-  const { H, sx, sy, rep } = view(P), U = P.U, yb = sy(DECK[1], H), yf = sy(DECK[0], H), yu = sy(DECK[0], H - THICK);
-  rep(PER / 4, 0.85, 2.6, (X) => pillar(g, sx(X, 2.55), yf, sy(2.55), (U * 0.075) / 2.55));
-  g.fillStyle = '#fff8ea'; g.fillRect(0, yb - (U * 0.035) / 2.79, P.w, yf - yb + 4); g.fillStyle = lin(g, 0, yb, 0, yf, [[0, '#a9b0c6'], [1, '#8e96ac']]); g.fillRect(0, yb, P.w, yf - yb + 1);
-  rep(0.5, 0, 2.6, (X) => poly(g, LINE, [[sx(X, 2.52), sy(2.52, H)], [sx(X + 0.26, 2.52), sy(2.52, H)], [sx(X + 0.26, 2.545), sy(2.545, H)], [sx(X, 2.545), sy(2.545, H)]]));
-  rep(1, 0, DECK[0], (X, n) => { g.fillStyle = PASTEL[wrap(n, 7) | 0]; g.fillRect(sx(X, DECK[0]) - 0.5, yf, U / DECK[0] + 1, yu - yf); }); g.fillStyle = 'rgba(255,255,255,.75)'; g.fillRect(0, yf, P.w, (yu - yf) * 0.2); g.fillStyle = 'rgba(70,50,130,.28)'; g.fillRect(0, yu - (yu - yf) * 0.24, P.w, (yu - yf) * 0.24);
-  rep(0.25, 0.1, DECK[0], (X) => ell(g, sx(X, DECK[0]), yf + (yu - yf) * 0.5, (U * 0.011) / DECK[0], (U * 0.011) / DECK[0], '#fffbd0'));
+  const { H, Y, cam, sx, sy, rep } = view(P), U = P.U, v = P.vis(DECK[1]) + 0.2, N = Math.ceil(v * 2 / 0.12), a0 = Math.floor((cam - v) / 0.12) * 0.12, Xs = Array.from({ length: N + 3 }, (_, i) => a0 + i * 0.12), line = (d, dy = 0) => Xs.map((X) => [sx(X, d), sy(d, Y(X) + dy)]), strip = (A, B, col) => poly(g, col, A.concat(B.slice().reverse()));
+  rep(PER / 4, 0.85, 2.6, (X) => { const u = wrap(X, 2 * PER) - PER - MID; if (Math.abs(u) > 1 || kindOf(P, Math.floor(X / PER)) !== 'river') pillar(g, sx(X, 2.55), sy(DECK[0], Y(X)), sy(2.55), (U * 0.075) / 2.55); });
+  const yb = sy(DECK[1], H), yf = sy(DECK[0], H); strip(line(DECK[1], 0.035), line(DECK[1], -0.02), '#fff8ea'); strip(line(DECK[1]), line(DECK[0], -0.005), lin(g, 0, yb, 0, yf, [[0, '#a9b0c6'], [1, '#8e96ac']]));
+  rep(0.5, 0, 2.6, (X) => poly(g, LINE, [[X, 2.5], [X + 0.26, 2.5], [X + 0.26, 2.525], [X, 2.525]].map(([q, d]) => [sx(q, d), sy(d, Y(q))])));
+  const d = DECK[0]; rep(1, 0, d, (X, n) => { const q = Array.from({ length: 9 }, (_, i) => X + i / 8), A = q.map((x, i) => [sx(x, d) + (i === 8 ? 1 : 0), sy(d, Y(x))]), B = q.map((x, i) => [sx(x, d) + (i === 8 ? 1 : 0), sy(d, Y(x) - THICK)]); strip(A, B, PASTEL[wrap(n, 7) | 0]); });
+  strip(line(d), line(d, -THICK * 0.2), 'rgba(255,255,255,.75)'); strip(line(d, -THICK * 0.76), line(d, -THICK), 'rgba(70,50,130,.28)');
+  rep(0.25, 0.1, d, (X) => ell(g, sx(X, d), sy(d, Y(X) - THICK * 0.5), (U * 0.011) / d, (U * 0.011) / d, '#fffbd0'));
 }
 /** a low white rail on posts between two places, following a height */
 function rail(g, V, U, d, a, b, yAt) { const n = Math.max(1, Math.round((b - a) / 0.14)), R = 0.032, k = U / d; g.strokeStyle = '#ffffff'; g.lineWidth = k * 0.011; g.beginPath(); for (let i = 0; i <= n; i++) { const X = a + ((b - a) * i) / n, y = V.sy(d, yAt(X)); g.moveTo(V.sx(X, d), y); g.lineTo(V.sx(X, d), y - R * k); } g.stroke(); g.strokeStyle = '#8fa0e8'; g.lineWidth = k * 0.019; g.lineCap = 'round'; g.beginPath(); for (let i = 0; i <= n; i++) { const X = a + ((b - a) * i) / n; g.lineTo(V.sx(X, d), V.sy(d, yAt(X) + R)); } g.stroke(); g.lineCap = 'butt'; }
-function rails(g, P) { const V = view(P), y = V.sy(DECK[0], V.H), q = (P.U * 0.012) / DECK[0]; V.rep(PER, 0, 2.3, (X) => { for (const [a, b] of [[X + UP + RAMP + 0.98, X + DN - 0.98], [X + DN + 0.02, X + PER + UP + RAMP - 0.02]]) { g.fillStyle = '#ffffff'; g.fillRect(V.sx(a, DECK[0]), y - q, V.sx(b, DECK[0]) - V.sx(a, DECK[0]), q * 1.5); } }); } // only a low kerb: the tyres are seen standing on the road
+function rails(g, P) { const V = view(P), d = DECK[0], q = (P.U * 0.012) / d; g.strokeStyle = '#ffffff'; g.lineWidth = q * 1.5; V.rep(2 * PER, 0, 2.3, (X) => { for (const [a, b] of [[X + UP + RAMP + 0.98, X + DN - 0.98], [X + DN + 0.02, X + 2 * PER + UP + RAMP - 0.02]]) { const n = Math.ceil((b - a) / 0.12); g.beginPath(); for (let i = 0; i <= n; i++) { const x = a + ((b - a) * i) / n; g.lineTo(V.sx(x, d), V.sy(d, V.Y(x)) - q * 0.2); } g.stroke(); } }); } // only a low kerb: the tyres are seen standing on the road
 function ramps(g, P) {
   const V = view(P), { H, sx, sy } = V, U = P.U;
   const one = (at, y, s) => { // s: which way is up; u runs along the ramp from foot (0) to where it has merged
@@ -141,10 +143,42 @@ function ramps(g, P) {
     g.beginPath(); top.forEach(([x, yy], i) => (i ? g.lineTo(x, yy) : g.moveTo(x, yy))); for (let i = N; i >= 0; i--) g.lineTo(...back[i]); g.fillStyle = '#9aa2b8'; g.fill();
     g.strokeStyle = '#fff8ea'; g.lineWidth = (U * 0.022) / 2; g.beginPath(); top.forEach(([x, yy], i) => (i ? g.lineTo(x, yy) : g.moveTo(x, yy))); g.stroke(); g.lineWidth = (U * 0.014) / 2.2; g.beginPath(); back.slice(0, Math.round((N * RAMP) / E)).forEach(([x, yy], i) => (i ? g.lineTo(x, yy) : g.moveTo(x, yy))); g.stroke();
     for (let u = 0.25; u < RAMP; u += 0.4) { const a = (k, d) => [sx(X(u + k), d), sy(d, y(u + k))]; poly(g, 'rgba(255,250,240,.9)', [a(0, 2.04), a(0.1, 2.11), a(0, 2.18), a(0.05, 2.18), a(0.15, 2.11), a(0.05, 2.04)].map((p) => p)); } };
-  V.rep(PER, UP, 2.3, (X) => one(X, (u) => upAt(u, H).y, 1)); V.rep(PER, DN + RAMP, 2.3, (X) => one(X, (u) => downAt(RAMP - u, H).y, -1));
+  V.rep(2 * PER, UP, 2.3, (X) => one(X, (u) => upAt(u, H).y, 1)); V.rep(2 * PER, DN + RAMP, 2.3, (X) => one(X, (u) => downAt(RAMP - u, H).y, -1));
 }
-function rampRails(g, P) { const V = view(P), { H } = V; V.rep(PER, 0, 2.3, (X) => { rail(g, V, P.U, RD[0], X + UP + 0.2, X + UP + RAMP, (q) => upAt(q - X - UP, H).y); rail(g, V, P.U, RD[0], X + DN, X + DN + RAMP - 0.2, (q) => downAt(q - X - DN, H).y); }); }
+function rampRails(g, P) { const V = view(P), { H } = V; V.rep(2 * PER, 0, 2.3, (X) => { rail(g, V, P.U, RD[0], X + UP + 0.2, X + UP + RAMP, (q) => upAt(q - X - UP, H).y); rail(g, V, P.U, RD[0], X + DN, X + DN + RAMP - 0.2, (q) => downAt(q - X - DN, H).y); }); }
 
+// ---------- what happens in the odd blocks. X = middle of the block ----------
+const RW = 0.95; // half width of the river
+const round = (X, d, a, b) => Array.from({ length: 28 }, (_, i) => { const q = (i / 28) * TAU, k = 1 + 0.07 * Math.sin(q * 3 + 1); return [X + Math.cos(q) * a * k, d + Math.sin(q) * b * k]; }); // a soft-edged patch on the ground
+const GROUND = {
+  river(g, P, X, { quad, sx, gy, t, U }) {
+    for (const [a, b] of [[0.9, 1.0], [FRONT[1] + 0.07, FAR[0] - 0.1], [FAR[1] + 0.16, 8.45]]) { quad('#f6e2b0', [X - RW - 0.1, a], [X + RW + 0.1, a], [X + RW + 0.1, b], [X - RW - 0.1, b]); quad('#4fb9ea', [X - RW, a], [X + RW, a], [X + RW, b], [X - RW, b]); quad('rgba(190,240,255,.5)', [X - RW * 0.5, a], [X + RW * 0.35, a], [X + RW * 0.35, b], [X - RW * 0.5, b]);
+      for (let i = 0; i < 26; i++) { const d = a + wrap(i * 0.618 + t * 0.0006, 1) * (b - a), x = X + (wrap(i * 0.377, 1) * 1.7 - 0.85) * RW, q = (U * (0.05 + 0.03 * Math.sin(t * 0.03 + i))) / d; g.fillStyle = i % 3 ? 'rgba(255,255,255,.75)' : 'rgba(255,230,160,.7)'; g.fillRect(sx(x, d) - q / 2, gy(d), q, Math.max(1.5, (U * 0.006) / d)); } } },
+  ducks(g, P, X, { quad }) { for (let i = 0; i < 9; i++) { const d = FRONT[0] + 0.02 + i * 0.092; quad(LINE, [X - 0.24, d], [X + 0.24, d], [X + 0.24, d + 0.046], [X - 0.24, d + 0.046]); } quad('#f6e2b0', ...round(X, 2.24, 0.9, 0.25)); quad('#8fd4f0', ...round(X, 2.24, 0.82, 0.215)); quad('rgba(255,255,255,.5)', [X - 0.3, 2.2], [X + 0.1, 2.2], [X + 0.1, 2.215], [X - 0.3, 2.215]); },
+  arches(g, P, X, { quad, t }) { for (let i = 0; i < 9; i++) { const x = X - 1.35 + i * 0.33; quad(`rgba(255,255,255,${0.1 + 0.12 * Math.max(0, Math.sin(t * 0.04 - i * 0.8))})`, [x - 0.1, 1.05], [x + 0.1, 1.05], [x + 0.1, 1.85], [x - 0.1, 1.85]); } },
+  works(g, P, X, { quad }) { quad('#a98a70', ...round(X, 1.165, 0.56, 0.1)); quad('#7a5a44', ...round(X, 1.165, 0.5, 0.085)); quad('#5d4232', ...round(X + 0.02, 1.17, 0.38, 0.055)); },
+};
+const duck = (big) => sprite(200, 220, (g) => { // seen from the front, walking toward us
+  const Y = big ? '#ffffff' : '#ffe15c', S = big ? '#dfe6f5' : '#f5b93c'; ell(g, 76, 204, 24, 9, '#ff9a3c'); ell(g, 124, 204, 24, 9, '#ff9a3c'); ell(g, 100, 142, 66, 58, S); ell(g, 100, 136, 62, 54, Y); ell(g, 40, 140, 16, 34, S, 0.3); ell(g, 160, 140, 16, 34, S, -0.3); ell(g, 100, 66, 46, 44, Y); ell(g, 82, 58, 7, 9, '#3b2a2a'); ell(g, 118, 58, 7, 9, '#3b2a2a'); ell(g, 80, 55, 2.6, 3, '#fff'); ell(g, 116, 55, 2.6, 3, '#fff'); ell(g, 100, 79, 22, 10, '#ff9a3c'); ell(g, 100, 75, 20, 6, '#ffb85c'); ell(g, 66, 74, 9, 6, 'rgba(255,140,160,.7)'); ell(g, 134, 74, 9, 6, 'rgba(255,140,160,.7)'); if (big) { g.fillStyle = '#ff6f9f'; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(100, 24); g.lineTo(100 + s * 30, 8); g.lineTo(100 + s * 30, 38); g.fill(); } ell(g, 100, 24, 8, 8, '#ffd24a'); } });
+const cone = () => light(sprite(150, 190, (g) => { g.fillStyle = '#ff7a3c'; g.beginPath(); g.moveTo(60, 14); g.lineTo(90, 14); g.lineTo(122, 160); g.lineTo(28, 160); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(51, 62); g.lineTo(99, 62); g.lineTo(107, 98); g.lineTo(43, 98); g.fill(); g.fillStyle = '#e8622c'; g.fillRect(12, 158, 126, 24); }), { rim: 0.2 });
+const barrier = () => light(sprite(420, 260, (g) => { g.fillStyle = '#8a93b8'; for (const x of [60, 340]) { g.fillRect(x, 60, 18, 190); g.fillRect(x - 24, 236, 66, 16); } for (let i = 0; i < 9; i++) { g.fillStyle = i % 2 ? '#fff' : '#ff6a4a'; g.beginPath(); g.moveTo(14 + i * 44, 70); g.lineTo(58 + i * 44, 70); g.lineTo(46 + i * 44, 138); g.lineTo(2 + i * 44, 138); g.fill(); } }), { rim: 0.2 });
+const sail = () => boat('#ff7a6a', '#ffd24a');
+function specials(r, S) {
+  const D = duck(1), d1 = duck(0), C = cone(), B = barrier(), Z = sail(), out = [], each = (kind, d, f, at) => out.push({ d, at, draw(g, P) { const V = view(P); V.rep(2 * PER, PER + MID, Math.max(3, d), (X) => { if (kindOf(P, Math.floor(X / PER)) === kind) f(g, P, V, X, this); }); } });
+  const im = (g, P, V, img, X, d, y, h, rot = 0, flip) => { const H = (h * P.U) / d, W = (H * img.width) / img.height, x = V.sx(X, d), yy = V.sy(d, y); if (x < -W || x > P.w + W) return; g.globalAlpha = 0.7; g.drawImage(P.shadow, x - W * 0.55, yy - W * 0.1, W * 1.1, W * 0.2); g.globalAlpha = 1; spr(g, img, x, yy - H / 2, flip ? -W : W, 1, rot); };
+  // river: railings on both bridges, a boat and a family of ducks on the water
+  const fence = (d) => each('river', d, (g, P, V, X) => rail(g, V, P.U, d, X - RW - 0.14, X + RW + 0.14, () => 0)); fence(1.03); fence(1.9); fence(2.82); fence(3.5);
+  each('river', 2.35, (g, P, V, X) => { const q = Math.sin(P.t * 0.006); im(g, P, V, Z, X - 0.1 + q * 0.45, 2.3, -0.02, 0.34, 0.04 * Math.sin(P.t * 0.03)); }); each('river', 2.06, (g, P, V, X) => { const q = Math.sin(P.t * 0.004 + 1) * 0.35; for (let i = 0; i < 4; i++) im(g, P, V, i ? d1 : D, X + 0.2 + q - i * 0.15, 2.05, -0.02 + 0.006 * Math.sin(P.t * 0.06 + i), i ? 0.09 : 0.15); });
+  // ducks: walk over the zebra one behind the other; each is sorted at its own distance
+  for (let i = 0; i < 5; i++) out.push({ d: 1.97, draw(g, P) { const V = view(P); this.d = 1.97; V.rep(2 * PER, PER + MID, 2, (X) => { const n = Math.floor(X / PER); if (kindOf(P, n) !== 'ducks') return; const f = ducks(P, n), s = clamp((f ? f.s : 0) - i * 0.11, 0, 1.02), d = 2 - s, on = f && f.s > i * 0.11 && s < 1.02, w = P.t * 0.16 + i; this.d = d; if (s >= 1.02) return; im(g, P, V, i ? d1 : D, X + (i ? (i % 2 ? 0.05 : -0.05) : 0) + (on ? 0 : (i - 2) * 0.13 * (s ? 0 : 1)), d, on ? Math.abs(Math.sin(w)) * 0.014 : 0, i ? 0.13 : 0.22, on ? Math.sin(w) * 0.12 : Math.sin(P.t * 0.03 + i) * 0.04); }); } });
+  // arches: back halves behind the cars, front halves before them
+  const arch = (half) => (g, P, V, X) => { for (let i = 0; i < 9; i++) { const x = X - 1.35 + i * 0.33, N = 16; g.strokeStyle = HUES[i % 7]; g.lineCap = 'round'; for (const [w, c] of [[0.05, '#ffffff'], [0.034, HUES[i % 7]]]) { g.strokeStyle = c; for (let j = 0; j < N; j++) { const a = (half ? 0.5 : 0) + (j / N) * 0.5, b = a + 0.5 / N, pt = (q) => { const d = 1.93 - q * 0.93; return [V.sx(x, d), V.sy(d, 0.56 * Math.sin(Math.PI * q) ** 0.6), d]; }, A = pt(a), Z = pt(b); g.lineWidth = (P.U * w) / A[2]; g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(Z[0], Z[1]); g.stroke(); } } for (let j = 1; j < 6; j++) { const q = (half ? 0.5 : 0) + j / 12, d = 1.93 - q * 0.93, k = 0.5 + 0.5 * Math.sin(P.t * 0.06 - i * 0.7 + j); ell(g, V.sx(x, d), V.sy(d, 0.56 * Math.sin(Math.PI * q) ** 0.6), (P.U * 0.012) / d, (P.U * 0.012) / d, `rgba(255,253,210,${0.4 + 0.6 * k})`); } } g.lineCap = 'butt'; };
+  each('arches', 1.94, arch(0)); each('arches', 1.0, arch(1));
+  // road works: cones lead out of the front lane, a blinking barrier before the hole
+  const line = [[DIG[0], 1.1], [DIG[0] + 0.16, 1.2], [DIG[0] + 0.36, 1.28], [-0.35, 1.285], [0, 1.285], [0.35, 1.285], [0.68, 1.28], [DIG[1] - 0.08, 1.2]];
+  each('works', 1.287, (g, P, V, X) => { for (const [o, d] of line) im(g, P, V, C, X + o, d, 0, 0.13); }); each('works', 1.08, (g, P, V, X) => { im(g, P, V, B, X + DIG[0] + 0.3, 1.1, 0, 0.19); im(g, P, V, B, X + DIG[1] - 0.3, 1.1, 0, 0.19); for (const o of [DIG[0] + 0.3, DIG[1] - 0.3]) for (const s of [-1, 1]) { const k = Math.sin(P.t * 0.12 + s) > 0; ell(g, V.sx(X + o + s * 0.1, 1.1), V.sy(1.1, 0.165), (P.U * 0.017) / 1.1, (P.U * 0.017) / 1.1, k ? '#ffe24a' : '#d99a2c'); } });
+  return out;
+}
 let T = null; // the laid-out town
 const FRONT = [1.04, 1.86], FAR = [2.84, 3.46], STREET = 0.3, DECK = [2.27, 2.74], THICK = 0.065, RD = [1.95, 2.27]; // road edges by distance; half width of a cross street; flyover; ramp
 const ROAD = '#8e96ac', KERB = '#fbf0dc', LINE = '#fffaf0';
@@ -152,7 +186,7 @@ export const city = {
   hz: 0.4, gh: 0.6, side: 0.0013, traffic: true, sky0: 0.36, fog: MIST, fogA: 0, far: 3, vig: ['40,70,140', 0.16], bgm: 'balls', enter: 'whoosh', back,
   build(seed, P) {
     const r = rng(seed), n0 = (r() * 20) | 0, w = P.w, h = P.h, U = P.U, M = Math.min(h, w * 1.15) * 0.74, len = (k) => Math.min(4096, Math.ceil(w * k)), gy = (d, y = 0) => P.hz + (P.gh - y * U) / d;
-    P.deckH = HIGH;
+    P.high = highOf(P); { const o = ODD.slice(); for (let i = o.length - 1; i > 0; i--) { const j = (r() * (i + 1)) | 0; [o[i], o[j]] = [o[j], o[i]]; } P.specials = o; P.fam = {}; } // a different order every party
     const S = { house: [house(r, n0), house(r, n0 + 1)], mid: [0, 1, 2, 3, 4].map((i) => midrise(r, n0 + i)), tree: [tree(r), tree(r), tree(r)], shrub: [shrub(r), shrub(r)], lamp: lamp(r), sig: signal(r), cot: [['#ffe3ec', '#ff6f8f'], ['#e2f4ff', '#4f8ff0'], ['#fff3d0', '#ff9a3c'], ['#e8ffe8', '#2fb88a'], ['#f2e8ff', '#9a6cf0']].map((c) => cottage(...c)), shop: [['#fff0f6', '#ff6f9f'], ['#fff6dc', '#ff9a3c'], ['#ecf6ff', '#4f9cf0'], ['#f0fff0', '#34b98a']].map((c, i) => shop(...c, i)) };
     /** long picture that meets itself: top y, height, distance (sets its speed) */
     const layer = (k, y, hh, dist, paint) => { const L = len(k), img = mk(L, hh), g = img.getContext('2d'), put = (im, x, base, H, flip) => { const W = (H * im.width) / im.height; for (const X of [x - L, x, x + L]) if (X + W / 2 > 0 && X - W / 2 < L) { g.setTransform(flip ? -1 : 1, 0, 0, 1, X, base - y); g.drawImage(im, -W / 2, -H, W, H); } g.setTransform(1, 0, 0, 1, 0, 0); return W; }; const o = { img, y, L, v: (P.pan * U) / dist }; paint(g, L, put, o); return o; };
@@ -174,14 +208,15 @@ export const city = {
     });
     // ---- the real town: every thing stands at its own X and distance ----
     const LW = PER * 2, props = [], stand2 = (img, X, d, hh, o = {}) => props.push({ img, X, d, h: hh, x: 0, ph: r() * 6, ...o }), street = (X, q) => { const u = wrap(X - CROSS + PER / 2, PER) - PER / 2; return Math.abs(u) < q; }; // keep the cross streets open
-    const row = (d, kinds, size, gap) => { let i = (r() * kinds.length) | 0; for (let c = 0; c < 2; c++) { const a = c * PER + STREET + 0.1, b = (c + 1) * PER - STREET - 0.1, list = []; let x = a; for (;;) { const k = kinds[i++ % kinds.length], im = r.pick(S[k]), H = size[k] * r.r(0.92, 1.1), W = (H * im.width) / im.height; if (x + W > b) break; list.push([im, x + W / 2, H]); x += W + gap; } const pad = (b - x + gap) / list.length; list.forEach(([im, X, H], j) => stand2(im, X + pad * (j + 0.5), d, H, { shade: 1 })); } };
+    const row = (d, kinds, size, gap) => { let i = (r() * kinds.length) | 0; for (const [a, b] of [[STREET + 0.1, PER - STREET - 0.1], [PER + STREET + 0.1, PER + MID - 1.15], [PER + MID + 1.15, 2 * PER - STREET - 0.1]]) { const list = []; let x = a; for (;;) { const k = kinds[i++ % kinds.length], im = r.pick(S[k]), H = size[k] * r.r(0.92, 1.1), W = (H * im.width) / im.height; if (x + W > b) break; list.push([im, x + W / 2, H]); x += W + gap; } const pad = (b - x + gap) / list.length; list.forEach(([im, X, H], j) => stand2(im, X + pad * (j + 0.5), d, H, { shade: 1 })); } };
     row(5.7, ['mid', 'mid', 'house', 'mid'], { mid: 2.5, house: 1.5 }, 0.12); row(4.2, ['shop', 'cot', 'shop', 'house', 'cot'], { shop: 0.92, cot: 0.95, house: 1.15 }, 0.16);
-    for (let i = 0; i < 12; i++) { const X = ((i + r.r(0.1, 0.9)) / 12) * LW; if (!street(X, 0.5)) stand2(r.pick(S.tree), X, r.r(3.78, 3.92), r.r(0.62, 0.85), { sway: 0.012, flip: r() < 0.5, shade: 1 }); }
-    for (let i = 0; i < 9; i++) { const X = ((i + r.r(0.2, 0.8)) / 9) * LW, u = wrap(X, PER); if (street(X, 0.5) || (u > UP - 0.6 && u < UP + 2.2) || (u > DN - 0.4 && u < DN + 2.6)) continue; stand2(r.pick(S.tree), X, r.r(2.05, 2.2), r.r(0.42, 0.5), { sway: 0.014, flip: r() < 0.5, shade: 1 }); }
-    for (let i = 0; i < 46; i++) { const X = ((i + r()) / 46) * LW, u = wrap(X, PER), d = r() < 0.5 ? r.r(2.5, 2.76) : r.r(1.98, 2.24); if (street(X, 0.5) || (d < 2.3 && ((u > UP - 0.9 && u < UP + 2.1) || (u > DN - 0.1 && u < DN + 2.9)))) continue; stand2(r.pick(S.shrub), X, d, r.r(0.1, 0.15), { flip: r() < 0.5, bare: 1 }); }
-    for (let c = 0; c < 2; c++) { for (const [o, d] of [[-0.42, 1.91], [0.42, 2.78], [-0.42, 3.6]]) stand2(S.lamp, c * PER + CROSS + o, d, 0.62, { shade: 1, flip: o > 0 }); stand2(S.sig, c * PER + CROSS + 0.4, 1.91, 0.46, { shade: 1 }); stand2(S.sig, c * PER + CROSS - 0.42, 2.78, 0.46, { shade: 1 }); for (const o of [2.1, 3.5, 5.2]) stand2(S.lamp, c * PER + o, 3.6, 0.62, { shade: 1 }); }
+    for (let i = 0; i < 12; i++) { const X = ((i + r.r(0.1, 0.9)) / 12) * LW; if (!street(X, 0.5) && Math.abs(X - PER - MID) > 1.3) stand2(r.pick(S.tree), X, r.r(3.78, 3.92), r.r(0.62, 0.85), { sway: 0.012, flip: r() < 0.5, shade: 1 }); }
+    for (let i = 0; i < 9; i++) { const X = ((i + r.r(0.2, 0.8)) / 9) * LW, u = wrap(X, PER); if (street(X, 0.5) || (X < PER ? (u > UP - 0.6 && u < UP + 2.2) || (u > DN - 0.4 && u < DN + 2.6) : Math.abs(u - MID) < 1.3)) continue; stand2(r.pick(S.tree), X, r.r(2.05, 2.2), r.r(0.42, 0.5), { sway: 0.014, flip: r() < 0.5, shade: 1 }); }
+    for (let i = 0; i < 46; i++) { const X = ((i + r()) / 46) * LW, u = wrap(X, PER), d = r() < 0.5 ? r.r(2.5, 2.76) : r.r(1.98, 2.24); if (street(X, 0.5) || (X > PER && Math.abs(u - MID) < 1.25) || (X < PER && d < 2.3 && ((u > UP - 0.9 && u < UP + 2.1) || (u > DN - 0.1 && u < DN + 2.9)))) continue; stand2(r.pick(S.shrub), X, d, r.r(0.1, 0.15), { flip: r() < 0.5, bare: 1 }); }
+    for (let c = 0; c < 2; c++) { for (const [o, d] of [[-0.42, 1.91], [0.42, 2.78], [-0.42, 3.6]]) stand2(S.lamp, c * PER + CROSS + o, d, 0.62, { shade: 1, flip: o > 0 }); stand2(S.sig, c * PER + CROSS + 0.4, 1.91, 0.46, { shade: 1 }); stand2(S.sig, c * PER + CROSS - 0.42, 2.78, 0.46, { shade: 1 }); for (const o of c ? [2, 5.2] : [2.1, 3.5, 5.2]) stand2(S.lamp, c * PER + o, 3.6, 0.62, { shade: 1 }); }
     // flyover and ramps: drawn in pieces so that cars pass behind rails and in front of pillars
     props.push({ d: 2.75, draw: (g, P) => deck(g, P) }, { d: 2.285, draw: (g, P) => rails(g, P) }, { d: 2.28, draw: (g, P) => ramps(g, P) }, { d: 1.935, draw: (g, P) => rampRails(g, P) });
+    props.push(...specials(r, S)); // one-of-a-kind things in the odd blocks
     // the ground that looks the same everywhere: one still picture (marks, tiles, flowers and streets move over it)
     const gt = Math.floor(gy(8.5)) - 1, still = mk(w, h - gt), g = still.getContext('2d'), band = (a, b, col) => { const y0 = gy(b) - gt, y1 = gy(a) - gt; g.fillStyle = typeof col === 'string' ? col : lin(g, 0, y0, 0, y1, col); g.fillRect(0, y0, w, y1 - y0 + 0.6); };
     band(0.9, 9, [[0, '#9fe08a'], [0.4, '#a4e078'], [1, '#78c456']]); for (const [a, b] of [FRONT, FAR]) { band(b, b + (b > 3 ? 0.16 : 0.08), KERB); band(b, b + 0.015, '#d8c8cc'); band(a, b, [[0, '#858da4'], [0.5, '#949cb2'], [1, '#868ea6']]); band(a - (a > 2 ? 0.1 : 0.05), a, KERB); } band(0.9, 0.985, '#7cc95a');
@@ -217,8 +252,9 @@ export const city = {
     rep(PER, CROSS, 8, (X) => { const s = STREET; for (const [a, b] of [[FRONT[1] - 0.01, FAR[0] + 0.01], [FAR[1] - 0.01, 8.4]]) { quad(KERB, [X - s - 0.07, a], [X + s + 0.07, a], [X + s + 0.07, b], [X - s - 0.07, b]); quad(ROAD, [X - s, a], [X + s, a], [X + s, b], [X - s, b]); for (let d = a + 0.28; d < Math.min(b - 0.2, 7); d += 0.3) quad(LINE, [X - 0.012, d], [X + 0.012, d], [X + 0.012, d + 0.15], [X - 0.012, d + 0.15]); }
       for (const [a, b] of [[1.9, 2.04], [2.66, 2.8], [3.5, 3.72]]) for (let i = 0; i < 6; i++) { const q = X - s + 0.03 + i * 0.1; quad(LINE, [q, a], [q + 0.052, a], [q + 0.052, b], [q, b]); } });
     // where ramps leave and meet the front road
-    rep(PER, UP, 2.3, (X) => { quad(ROAD, [X - 1, 1.85], [X + 0.02, 1.85], [X + 0.12, RD[0]], [X + 0.12, RD[1]], [X - 0.12, RD[1]]); quad('rgba(50,40,90,.07)', [X + 0.1, 1.88], [X + RAMP + 0.9, 1.9], [X + RAMP + 0.9, 2.3], [X + 0.1, 2.3]); });
-    rep(PER, DN + RAMP, 2.3, (X) => { quad('rgba(50,40,90,.07)', [X - 0.1, 1.88], [X - RAMP - 0.9, 1.9], [X - RAMP - 0.9, 2.3], [X - 0.1, 2.3]); quad(ROAD, [X + 1, 1.85], [X - 0.02, 1.85], [X - 0.12, RD[0]], [X - 0.12, RD[1]], [X + 0.12, RD[1]]); });
+    rep(2 * PER, UP, 2.3, (X) => { quad(ROAD, [X - 1, 1.85], [X + 0.02, 1.85], [X + 0.12, RD[0]], [X + 0.12, RD[1]], [X - 0.12, RD[1]]); quad('rgba(50,40,90,.07)', [X + 0.1, 1.88], [X + RAMP + 0.9, 1.9], [X + RAMP + 0.9, 2.3], [X + 0.1, 2.3]); });
+    rep(2 * PER, DN + RAMP, 2.3, (X) => { quad('rgba(50,40,90,.07)', [X - 0.1, 1.88], [X - RAMP - 0.9, 1.9], [X - RAMP - 0.9, 2.3], [X - 0.1, 2.3]); quad(ROAD, [X + 1, 1.85], [X - 0.02, 1.85], [X - 0.12, RD[0]], [X - 0.12, RD[1]], [X + 0.12, RD[1]]); });
+    rep(2 * PER, PER + MID, 8, (X) => { const k = kindOf(P, Math.floor(X / PER)); if (GROUND[k]) GROUND[k](g, P, X, { quad, sx, gy, t, U }); });
     quad('rgba(50,40,90,.13)', [cam - vis(3), 2.35], [cam + vis(3), 2.35], [cam + vis(3), 2.85], [cam - vis(3), 2.85]); // the flyover's shadow
   },
   front(g, W, H, t, A) {
