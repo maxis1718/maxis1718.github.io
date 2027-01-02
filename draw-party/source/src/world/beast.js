@@ -3,7 +3,7 @@ import { ANIMALS, HABITATS } from '../../../../poke-park/source/src/games/zoo/an
 import { getRig, decodeDrawing, finalPaints, cellPaint, drawRig, K_PAGE } from '../../../../poke-park/source/src/games/zoo/model.js';
 import { bakePart } from '../../../../poke-park/source/src/games/zoo/shapes.js';
 import { pose } from '../../../../poke-park/source/src/games/zoo/motion.js';
-import { mk, lin, grain, brushMask, mottle, clamp, lerp, TAU } from './paint.js';
+import { mk, lin, grain, clamp, lerp, TAU } from './paint.js';
 import { VEHICLES } from './vehicles.js';
 
 // one more friend for the sea
@@ -22,12 +22,13 @@ if (!ANIMALS.jelly) {
 }
 for (const k in VEHICLES) ANIMALS[k] ||= VEHICLES[k];
 export { ANIMALS };
-export const FRIENDS = { sea: [...HABITATS.sea, 'jelly'], savanna: [...HABITATS.savanna], city: Object.keys(VEHICLES) };
-export const NAMES = { lion: '獅子', elephant: '大象', giraffe: '長頸鹿', zebra: '斑馬', rabbit: '兔子', rhino: '犀牛', fish: '小魚', whale: '鯨魚', octopus: '章魚', turtle: '海龜', dolphin: '海豚', crab: '螃蟹', jelly: '水母', car: '汽車', truck: '卡車', digger: '挖土機', plane: '飛機', bus: '公車', firetruck: '消防車' };
+export const FRIENDS = { sea: [...HABITATS.sea, 'jelly'], savanna: [...HABITATS.savanna], city: Object.keys(VEHICLES).filter((k) => VEHICLES[k].hab === 'city'), space: Object.keys(VEHICLES).filter((k) => VEHICLES[k].hab === 'space') };
+export const NAMES = { lion: '獅子', elephant: '大象', giraffe: '長頸鹿', zebra: '斑馬', rabbit: '兔子', rhino: '犀牛', fish: '小魚', whale: '鯨魚', octopus: '章魚', turtle: '海龜', dolphin: '海豚', crab: '螃蟹', jelly: '水母', car: '汽車', truck: '卡車', digger: '挖土機', plane: '飛機', bus: '公車', firetruck: '消防車', rocket: '火箭', ufo: '飛碟', shuttle: '太空梭', station: '太空站', astro: '太空人', starship: '星際飛船' };
 const ADJ = ['愛笑', '貪睡', '愛跳舞', '肚子餓', '害羞', '愛唱歌', '超勇敢', '軟綿綿', '圓滾滾', '愛冒險', '好奇', '慢吞吞', '愛打滾', '亮晶晶', '笑咪咪'];
 const ADJ_CITY = ['愛兜風', '笑咪咪', '超勇敢', '愛唱歌', '亮晶晶', '愛冒險', '好奇', '慢吞吞', '愛幫忙', '圓滾滾', '力氣大', '跑得快', '愛按喇叭', '肚子餓'];
+const ADJ_SPACE = ['亮晶晶', '超勇敢', '愛冒險', '好奇', '愛旅行', '愛轉圈圈', '飛得快', '笑咪咪', '愛唱歌', '慢吞吞', '愛數星星', '圓滾滾', '貪睡', '肚子餓'];
 const any = (a) => a[(Math.random() * a.length) | 0];
-export const nickname = (hab) => any(hab === 'city' ? ADJ_CITY : ADJ) + '的' + NAMES[any(FRIENDS[hab] || FRIENDS.sea)];
+export const nickname = (hab) => any(hab === 'city' ? ADJ_CITY : hab === 'space' ? ADJ_SPACE : ADJ) + '的' + NAMES[any(FRIENDS[hab] || FRIENDS.sea)];
 // any known friend is welcome in any world: a child may finish just after the host changed place
 export const valid = (hab, o) => !!o && Object.values(FRIENDS).some((l) => l.includes(o.a));
 
@@ -57,15 +58,13 @@ function shutEyes(p, b) { // closed eyes: the skin around the eye + a curved las
 }
 function soft(src, P) { // anti-aliased edge, thicker ink line, round volume, rim light, fur grain
   const w = P.gw, h = P.gh, c = mk(w, h), g = c.getContext('2d'); g.imageSmoothingEnabled = true;
-  // brush contour: a thin sure line + a heavier one that swells and lets go (noise mask)
-  const halo = (k) => { const c = mk(w, h), q = c.getContext('2d'); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) q.drawImage(src, x * k, y * k); q.globalCompositeOperation = 'source-in'; q.fillStyle = '#2a2628'; q.fillRect(0, 0, w, h); return c; };
-  const fat = halo(3.1), fq = fat.getContext('2d'); fq.globalCompositeOperation = 'destination-in'; fq.fillStyle = fq.createPattern(brushMask(), 'repeat'); fq.fillRect(0, 0, w, h);
-  g.drawImage(halo(1.3), 0, 0); g.drawImage(fat, 0, 0); g.drawImage(src, 0, 0); g.globalAlpha = 0.5; g.drawImage(src, 0.5, 0.5); g.globalAlpha = 1;
+  const ink = mk(w, h), q = ink.getContext('2d'); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) q.drawImage(src, x * 1.5, y * 1.5); q.globalCompositeOperation = 'source-in'; q.fillStyle = '#4a2c2a'; q.fillRect(0, 0, w, h);
+  g.drawImage(ink, 0, 0); g.drawImage(src, 0, 0); g.globalAlpha = 0.5; g.drawImage(src, 0.5, 0.5); g.globalAlpha = 1;
   const edge = (dx, dy, col) => { const e = mk(w, h), s = e.getContext('2d'); s.drawImage(src, 0, 0); s.globalCompositeOperation = 'source-in'; s.fillStyle = col; s.fillRect(0, 0, w, h); s.globalCompositeOperation = 'destination-out'; for (let i = 1; i <= 4; i++) { s.globalAlpha = 0.45; s.drawImage(src, dx * i, dy * i); } return e; };
   const m = clamp(Math.min(w, h) * 0.05, 1.5, 6);
-  g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 0.3; g.drawImage(edge(-m * 0.6, -m, '#2a1f5a'), 0, 0); g.globalAlpha = 0.38; g.drawImage(edge(m * 0.5, m * 0.8, '#fffbe8'), 0, 0); g.globalAlpha = 1;
+  g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 0.3; g.drawImage(edge(-m * 0.6, -m, '#2a1f5a'), 0, 0); g.globalAlpha = 0.5; g.drawImage(edge(m * 0.5, m * 0.8, '#fffbe8'), 0, 0); g.globalAlpha = 1;
   g.fillStyle = lin(g, w * 0.3, 0, w * 0.6, h, [[0, 'rgba(255,252,230,.26)'], [0.5, 'rgba(255,252,230,0)'], [1, 'rgba(40,25,90,.24)']]); g.fillRect(0, 0, w, h);
-  mottle(g, w, h, 0.5, 1.1); g.globalAlpha = 0.25; g.fillStyle = g.createPattern(grain(), 'repeat'); g.fillRect(0, 0, w, h);
+  g.globalAlpha = 0.45; g.fillStyle = g.createPattern(grain(), 'repeat'); g.fillRect(0, 0, w, h);
   return c;
 }
 
@@ -74,21 +73,21 @@ const rr = (a, b) => a + Math.random() * (b - a);
 export class Beast {
   constructor(o, baked, W, fresh) {
     Object.assign(this, baked); this.o = o; this.key = o.a; this.def = ANIMALS[o.a]; this.W = W;
-    const mv = this.def.move; this.mv = mv; this.floor = mv === 'walk' || mv === 'hop' || mv === 'crawl' || mv === 'drive';
+    const mv = this.def.move; this.mv = mv; this.floor = !W.S.noGround && (mv === 'walk' || mv === 'hop' || mv === 'crawl' || mv === 'drive');
     this.size = W.sizeOf(this.def); this.roll = 0; this.wheel = 0.01;
     // fields read by the shared pose()
     Object.assign(this, { t: rr(0, 500), g: 0, u: 1, vx: 0, vy: 0, rot: 0, jump: 0, sq: 0, happy: 0, spin: 0, loop: 0, greet: 0, moving: 0, state: 'go', ground: this.floor });
     this.turn = Math.random() < 0.5 ? 1 : -1; this.face = this.turn; this.wait = 0; this.blink = rr(60, 200); this.v = 0; this.trail = 0;
-    if (fresh) { const s = Math.random() < 0.5 ? -1 : 1; this.d = mv === 'drive' && W.S.lanes ? W.S.lanes[0] : rr(1.35, 2.1); this.x = s * (W.vis(this.d) + this.size * 0.7); this.y = this.floor ? 0 : this.freeY(this.d, 0.5); this.goal(rr(-0.35, 0.35) * W.vis(1.7), mv === 'drive' ? this.d : rr(1.35, 2)); this.turn = this.face = -s; }
+    if (fresh) { const s = o.side === -1 || o.side === 1 ? o.side : Math.random() < 0.5 ? -1 : 1; this.d = mv === 'drive' && W.S.lanes ? W.S.lanes[0] : rr(1.35, 2.1); this.x = s * (W.vis(this.d) + this.size * 0.7); this.y = this.floor ? 0 : this.freeY(this.d, 0.5); this.goal(rr(-0.35, 0.35) * W.vis(1.7), mv === 'drive' ? this.d : rr(1.35, 2)); this.turn = this.face = -s; }
     else { const p = this.openSpot(); this.x = p.x; this.d = p.d; this.y = p.y; this.next(); }
   }
-  freeY(d, k = Math.random()) { const W = this.W, top = W.topY(d) - this.size * 0.75, lo = this.size * 0.55 + (this.mv === 'glide' ? 0.45 * top : 0); return lo + Math.max(0, top - lo) * clamp(k, 0.04, 0.96); }
+  freeY(d, k = Math.random()) { const W = this.W, top = W.topY(d) - this.size * 0.75, lo = this.size * 0.55 + (this.mv === 'glide' && !W.S.noGround ? 0.45 * top : 0); return lo + Math.max(0, top - lo) * clamp(k, 0.04, 0.96); }
   /** of several random places take the one farthest (on screen) from everybody else's place and plan */
   openSpot() {
     const W = this.W; let best = null, bs = -1;
     // keep about half of the friends close enough to enjoy from the sofa
     let near = 0, all = 0; for (const o of W.beasts) if (o !== this && !o.leaving) { all++; if ((o.td ?? o.d) < 2.15) near++; }
-    const u = Math.random(), L = W.S.lanes, drive = L && this.mv === 'drive', band = near < all * 0.55 || u < 0.25 ? 0 : u < 0.72 ? 1 : 2, [d0, d1] = [[1.25, 2.1], [2.1, 3.2], [3.2, W.far]][band];
+    const u = Math.random(), L = W.S.lanes, drive = L && this.mv === 'drive', band = near < all * (drive ? 0.42 : 0.55) || u < (drive ? 0.1 : 0.25) ? 0 : u < (drive ? 0.55 : 0.72) ? 1 : 2, [d0, d1] = [[1.25, 2.1], [2.1, 3.2], [3.2, W.far]][band];
     for (let i = 0; i < 16; i++) {
       const d = drive ? L[band] * rr(0.95, 1.06) : rr(d0, d1), x = rr(-0.84, 0.84) * W.vis(d), y = this.floor ? 0 : this.freeY(d), a = W.screen(x, d, y);
       let s = 1e9; for (const o of W.beasts) { if (o === this || o.leaving) continue; for (const q of [W.screen(o.x, o.d, o.y), W.screen(o.tx ?? o.x, o.td ?? o.d, o.ty ?? o.y)]) s = Math.min(s, Math.hypot(a.x - q.x, a.y - q.y) / ((this.size / d + o.size / o.d) * W.U)); }
@@ -128,7 +127,7 @@ export class Beast {
     this.v += (want - this.v) * (mv === 'hop' ? 0.5 : 0.045) * dt;
     const sp = (pace * this.v * dt) / Math.max(L, 1e-4); this.roll += (pace * this.v * dt) / (this.size * 0.11); this.x += dx * sp; this.d += (dd / 0.55) * sp; this.y += dy * sp;
     // keep a little room from the others
-    if (!this.leaving) for (const o of W.beasts) { if (o === this || o.leaving || Math.abs(o.d - this.d) > 0.9) continue; const ax = this.x - o.x, ay = this.floor ? 0 : this.y - o.y, q = Math.hypot(ax, ay) || 0.01, near = (this.size + o.size) * 0.62; if (q < near) { const f = (1 - q / near) * (mv === 'drive' ? 0.007 : 0.0026) * dt; this.x += (ax / q) * f || f; if (mv === 'drive') continue; if (!this.floor) this.y = Math.max(this.size * 0.5, this.y + (ay / q) * f); this.d = clamp(this.d + (this.d >= o.d ? 1 : -1) * f, 1.1, W.far + 0.3); } }
+    if (!this.leaving) for (const o of W.beasts) { if (o === this || o.leaving || Math.abs(o.d - this.d) > 0.9) continue; const ax = this.x - o.x, ay = this.floor ? 0 : this.y - o.y, q = Math.hypot(ax, ay) || 0.01, near = (this.size + o.size) * 0.62; if (q < near) { const f = (1 - q / near) * (mv === 'drive' ? 0.014 : 0.0026) * dt; this.x += (ax / q) * f || f; if (mv === 'drive') continue; if (!this.floor) this.y = Math.max(this.size * 0.5, this.y + (ay / q) * f); this.d = clamp(this.d + (this.d >= o.d ? 1 : -1) * f, 1.1, W.far + 0.3); } }
     this.moving = this.v > 0.12 ? 1 : 0;
     const side = dx / Math.max(L, 1e-4); if (!this.def.front && Math.abs(side) > 0.16 && want) this.face = side > 0 ? 1 : -1;
     this.turn += (this.face - this.turn) * 0.075 * dt; if (Math.abs(this.turn) < 0.14) this.turn = 0.14 * (this.face || 1);
@@ -139,7 +138,7 @@ export class Beast {
   draw(g) {
     const W = this.W, s = W.screen(this.x, this.d, this.y), px = (this.size * W.U) / this.d; if (s.x < -px * 1.5 || s.x > W.w + px * 1.5) return;
     const k = px / (100 * K), { P, base } = pose(this, this.rig), b = this.rig.box;
-    if (this.def.hab === 'city') this.rig.parts.forEach((p, i) => { const q = P[i], t = this.t; switch (p.pd.role) { case 'wheel': q.rot = this.roll; break; case 'body': q.dy = this.mv === 'drive' ? Math.sin(t * 0.3) * 0.9 * (0.3 + this.v) : 0; break; case 'boom': q.rot = Math.sin(t * 0.03) * 0.16 - 0.06; break; case 'stick': q.rot = Math.sin(t * 0.03 + 1.1) * 0.24; break; case 'bucket': q.rot = Math.sin(t * 0.03 + 2.2) * 0.4; break; case 'prop': q.sy = Math.cos(t * 0.9); break; case 'ladder': q.rot = -Math.max(0, Math.sin(t * 0.012)) * 0.22 - (this.happy > 0 ? 0.2 : 0); } });
+    if (VEHICLES[this.key]) this.rig.parts.forEach((p, i) => { const q = P[i], t = this.t; switch (p.pd.role) { case 'wheel': q.rot = this.roll; break; case 'body': q.dy = this.mv === 'drive' ? Math.sin(t * 0.3) * 0.9 * (0.3 + this.v) : 0; break; case 'boom': q.rot = Math.sin(t * 0.03) * 0.16 - 0.06; break; case 'stick': q.rot = Math.sin(t * 0.03 + 1.1) * 0.24; break; case 'bucket': q.rot = Math.sin(t * 0.03 + 2.2) * 0.4; break; case 'flame': q.sx = 0.8 + 0.22 * Math.sin(t * 0.9) * Math.sin(t * 0.37) + 0.3 * this.v; break; case 'dish': q.rot = Math.sin(t * 0.025) * 0.3; break; case 'prop': q.sy = Math.cos(t * 0.9); break; case 'ladder': q.rot = -Math.max(0, Math.sin(t * 0.012)) * 0.22 - (this.happy > 0 ? 0.2 : 0); } });
     const near = 1 - this.away * 0.24, sx = (this.def.front ? 1 : this.turn) * near, bob = this.floor ? 0 : Math.sin(this.t * 0.035) * px * 0.025;
     const rot = (base.rot || 0) * (this.def.front ? 1 : Math.sign(this.turn)) || 1e-4, ax = b.x + b.w / 2, ay = this.floor ? Math.min(100 * K, b.y + b.h - 6) : b.y + b.h / 2;
     g.imageSmoothingEnabled = true;

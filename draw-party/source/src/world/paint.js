@@ -18,8 +18,6 @@ export function grain() {
   for (let i = 0; i < d.length; i += 4) { const v = r() < 0.5 ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = (r() * 30) | 0; }
   g.putImageData(im, 0, 0); return GR;
 }
-// ---------- ink wash ----------
-export const INK = '38,40,48', PAPER = '244,236,216';
 let NZ = null;
 /** periodic 256x256 fractal noise, 0..1 */
 export function noise() {
@@ -31,14 +29,9 @@ const tiles = {};
 /** noise as a repeating alpha tile: mottle() for washes, brushMask() for a line that swells and breaks */
 function tile(key, rgb, f) { if (tiles[key]) return tiles[key]; const c = mk(256, 256), g = c.getContext('2d'), im = g.createImageData(256, 256), d = im.data, N = noise(); for (let i = 0; i < 65536; i++) { d[i * 4] = rgb[0]; d[i * 4 + 1] = rgb[1]; d[i * 4 + 2] = rgb[2]; d[i * 4 + 3] = clamp(f(N[i], i), 0, 1) * 255; } g.putImageData(im, 0, 0); return (tiles[key] = c); }
 export const brushMask = () => tile('mask', [0, 0, 0], (n) => (n - 0.34) * 5);
-/** water marks over a finished canvas: pigment gathers here, paper shows there */
+/** big soft light and dark patches, so a large plain area never looks flat */
 export function mottle(g, w, h, k = 1, s = 3.2) {
   g.save(); for (const [t, a, q] of [[tile('dk', [60, 62, 72], (n) => (n - 0.52) * 1.5), 0.34, s], [tile('lt', [255, 250, 234], (n) => (0.46 - n) * 1.9), 0.55, s * 0.72]]) { g.setTransform(q, 0, 0, q, 0, 0); g.globalAlpha = a * k; g.fillStyle = g.createPattern(t, 'repeat'); g.fillRect(0, 0, w / q + 1, h / q + 1); } g.restore();
-}
-/** xuan paper: speckle + long fibres, for the glass in front of everything */
-export function fibre(g, w, h) {
-  const r = rng(9), c = mk(512, 512), q = c.getContext('2d'); q.lineCap = 'round'; for (let i = 0; i < 420; i++) { const x = r() * 512, y = r() * 512, a = (r() - 0.5) * 1.1 + (r() < 0.2 ? 1.4 : 0), l = r.r(8, 34); q.strokeStyle = r() < 0.55 ? 'rgba(96,78,52,.07)' : 'rgba(255,252,240,.14)'; q.lineWidth = r.r(0.5, 1.3); q.beginPath(); q.moveTo(x, y); q.quadraticCurveTo(x + Math.cos(a) * l, y + Math.sin(a) * l, x + Math.cos(a + 0.25) * l * 2, y + Math.sin(a + 0.25) * l * 2); q.stroke(); }
-  g.fillStyle = g.createPattern(c, 'repeat'); g.fillRect(0, 0, w, h); g.globalAlpha = 0.3; g.fillStyle = g.createPattern(grain(), 'repeat'); g.fillRect(0, 0, w, h); g.globalAlpha = 1;
 }
 /** one brush stroke through points: swells, tapers */
 export function brush(g, pts, w, col, r, { t0 = 0.25, t1 = 0.1 } = {}) {
@@ -49,43 +42,35 @@ export function brush(g, pts, w, col, r, { t0 = 0.25, t1 = 0.1 } = {}) {
 export function rule(g, x0, y0, x1, y1, w, col, r, j = 1.5) { const n = 5, p = []; for (let i = 0; i <= n; i++) p.push([lerp(x0, x1, i / n) + r.r(-j, j), lerp(y0, y1, i / n) + r.r(-j, j)]); brush(g, p, w, col, r, { t0: 0.7, t1: 0.5 }); }
 /** soft cloud of wash / mist */
 export function puff(g, x, y, rx, ry, rgb, a, r, n = 7) { for (let i = 0; i < n; i++) { const k = r.r(-1, 1), q = r.r(0.45, 0.8), X = x + k * rx * 0.6, Y = y + r.r(-0.35, 0.35) * ry; g.save(); g.translate(X, Y); g.scale(rx * q, ry * q); g.fillStyle = rad(g, 0, 0, 1, [[0, `rgba(${rgb},${a})`], [0.5, `rgba(${rgb},${a * 0.55})`], [1, `rgba(${rgb},0)`]]); g.beginPath(); g.arc(0, 0, 1, 0, TAU); g.fill(); g.restore(); } }
-/** a misty mountain range: mineral colour on the peaks, ink texture strokes, the foot dissolves into paper */
-export function ridge(g, W, r, { base, amp, n = 6, top, mid, a = 0.7, drop = 0, paper = PAPER, ink = 0.5, w0 = 0.05, w1 = 0.13 }) {
-  const P = Array.from({ length: n }, (_, i) => [((i + r.r(0.1, 0.9)) / n) * W, r.r(0.35, 1), r.r(w0, w1) * W]).flatMap(([x, h, w]) => [[x, h, w], [x + w * r.r(0.6, 1.1), h * r.r(0.5, 0.82), w * r.r(0.4, 0.8)], [x - w * r.r(0.6, 1.2), h * r.r(0.4, 0.8), w * r.r(0.4, 0.8)]]), N = noise(), o = (r() * 200) | 0;
-  const f = (x) => { let m = 0.06; for (const [px, h, w] of P) m = Math.max(m, h * Math.exp(-Math.pow(Math.abs(x - px) / w, 1.9))); return m * (0.82 + 0.36 * N[(o << 8) + (((x / W) * 700) & 255)]) + 0.05 * N[((o + 30) << 8) + (((x / W) * 2400) & 255)]; }, Y = (x) => base - amp * f(x), st = W / 420;
-  const bot = base + drop; g.save(); g.beginPath(); g.moveTo(-5, bot); for (let x = -5; x <= W + st; x += st) g.lineTo(x, Y(x)); g.lineTo(W + 5, bot); g.closePath(); g.clip();
-  g.fillStyle = lin(g, 0, base - amp, 0, bot, [[0, `rgba(${paper},.95)`], [0.75, `rgba(${paper},.8)`], [1, `rgba(${paper},0)`]]); g.fillRect(0, base - amp * 1.3, W, bot - base + amp * 1.3);
-  g.fillStyle = lin(g, 0, base - amp, 0, bot, [[0, `rgba(${top},${a})`], [0.42, `rgba(${mid},${a * 0.72})`], [1, `rgba(${mid},0)`]]); g.fillRect(0, base - amp * 1.3, W, bot - base + amp * 1.3);
-  for (const [px, h, w] of P) puff(g, px + w * 0.25, base - amp * h * 0.72, w * 0.75, amp * h * 0.4, top, a * 0.3, r, 4);
-  for (let i = 0; i < n * 40; i++) { const q = r.pick(P), x = q[0] + r.r(-1, 1) * q[2], y = Y(x) + r() * amp * 0.35, s = x > q[0] ? 1 : -1, l = amp * r.r(0.06, 0.2), p = []; for (let k = 0; k < 4; k++) p.push([x + s * l * 0.28 * k * r.r(0.6, 1.2), y + l * 0.33 * k]); brush(g, p, W * r.r(0.0012, 0.0036), `rgba(${INK},${ink * r.r(0.1, 0.38)})`, r); }
+/** a far range: lit from the left, its foot melts into the haze */
+export function ridge(g, W, r, { base, amp, n = 6, top, mid, haze, w0 = 0.05, w1 = 0.13, a = 1 }) {
+  const P = Array.from({ length: n }, (_, i) => [((i + r.r(0.1, 0.9)) / n) * W, r.r(0.45, 1), r.r(w0, w1) * W]).flatMap(([x, h, w]) => [[x, h, w], [x + w * r.r(0.6, 1.1), h * r.r(0.5, 0.82), w * r.r(0.4, 0.8)], [x - w * r.r(0.6, 1.2), h * r.r(0.4, 0.8), w * r.r(0.4, 0.8)]]), N = noise(), o = (r() * 200) | 0;
+  const f = (x) => { let m = 0.08; for (const [px, h, w] of P) m = Math.max(m, h * Math.exp(-Math.pow(Math.abs(x - px) / w, 1.8))); return m * (0.9 + 0.2 * N[(o << 8) + (((x / W) * 500) & 255)]); }, Y = (x) => base - amp * f(x), st = W / 300;
+  g.save(); g.globalAlpha = a; g.beginPath(); g.moveTo(-5, base + 2); for (let x = -5; x <= W + st; x += st) g.lineTo(x, Y(x)); g.lineTo(W + 5, base + 2); g.closePath(); g.clip();
+  g.fillStyle = lin(g, 0, base - amp, 0, base, [[0, `rgb(${top})`], [0.5, `rgb(${mid})`], [1, `rgb(${haze})`]]); g.fillRect(0, base - amp * 1.3, W, amp * 1.3 + 3);
+  for (const [px, h, w] of P) { puff(g, px - w * 0.5, base - amp * h * 0.62, w * 0.6, amp * h * 0.42, '255,255,240', 0.13, r, 3); puff(g, px + w * 0.5, base - amp * h * 0.5, w * 0.6, amp * h * 0.42, top, 0.3, r, 3); }
   g.restore();
-  for (let x = 0; x < W;) { const l = W * r.r(0.015, 0.06), p = []; for (let k = 0; k <= 8; k++) p.push([x + (l * k) / 8, Y(x + (l * k) / 8)]); brush(g, p, W * r.r(0.0015, 0.004), `rgba(${INK},${ink * r.r(0.35, 0.9)})`, r); x += l * r.r(0.85, 1.35); }
 }
-/** Turn a painted sprite into ink wash: pigment grade, water marks, pooled edges, a swelling / breaking ink contour, a foot that melts into the ground. */
-export function inkify(c, { line = 0.8, R = 0, sat = 0.86, mot = 0.5, foot = 0.06, pool = 0.3 } = {}) {
-  const w = c.width, h = c.height, g = c.getContext('2d'), N = noise(), q = R || clamp(Math.min(w, h) * 0.016, 4, 9), sm = mk(w / q, h / q), up = mk(w, h);
-  sm.getContext('2d').drawImage(c, 0, 0, w / q, h / q); const ug = up.getContext('2d', { willReadFrequently: true }); ug.imageSmoothingQuality = 'high'; ug.drawImage(sm, 0, 0, w / q, h / q, 0, 0, w, h);
-  const im = g.getImageData(0, 0, w, h), d = im.data, b = ug.getImageData(0, 0, w, h).data, o = (w * 7 + h * 3) & 255, fy = h * (1 - foot * 1.5), fh = h * foot;
-  for (let y = 0, i = 0; y < h; y++) {
-    const r1 = ((y * 0.42 + o) & 255) << 8, r2 = ((y * 1.25 + o * 2) & 255) << 8, r3 = ((y * 2.9) & 255) << 8;
-    for (let x = 0; x < w; x++, i += 4) {
-      let A = d[i + 3]; if (!A) continue;
-      const n1 = N[r1 + ((x * 0.42) & 255)], n2 = N[r2 + ((x * 1.25 + o) & 255)], n3 = N[r3 + ((x * 2.9) & 255)], e = b[i + 3] / 255, L = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
-      const z = (L / 255) * 4.5 + n2 * 1.6, fr = z - (z | 0), dry = fr < 0.12 ? 0.9 : 1; // edge of a dried wash
-      const k = (1 + (n1 - 0.48) * mot) * dry * (1 - pool * clamp(1.6 - e * 1.75, 0, 1) * 0.8);
-      let ink = clamp((0.44 + n2 * 0.42 - e) * 5, 0, 1) * line; if (n3 > 0.62) ink *= 0.45;
-      for (let j = 0; j < 3; j++) { const v = (L + (d[i + j] - L) * sat) * k * (j === 2 ? 0.94 : 1) + (j === 2 ? 4 : 5); d[i + j] = v + ((j === 2 ? 46 : 38) - v) * ink; }
-      if (y > fy) A *= clamp((h - y) / fh + (n2 - 0.75) * 0.9, 0, 1);
-      d[i + 3] = A;
-    }
-  }
-  g.putImageData(im, 0, 0); return c;
+/** clouds with real volume: shaded belly, body, bright sunny tops. Box 720x320 */
+export function cloud(r, belly = '150,178,212', glow = '255,255,255') {
+  return sprite(720, 320, (g) => {
+    const n = 7 + ((r() * 3) | 0), B = []; for (let i = 0; i < n; i++) { const k = (i + 0.5) / n, e = Math.sin(k * Math.PI); B.push([95 + k * 530, 225 - e * r.r(20, 60), 44 + e * r.r(24, 44)]); if (e > 0.55) B.push([95 + k * 530 + r.r(-30, 30), 165 - e * r.r(20, 55), 40 + r.r(0, 24)]); }
+    const dot = (x, y, q, c, a) => { g.fillStyle = rad(g, x, y, q, [[0, `rgba(${c},${a})`], [0.62, `rgba(${c},${a * 0.86})`], [1, `rgba(${c},0)`]]); g.beginPath(); g.arc(x, y, q, 0, TAU); g.fill(); };
+    for (const [x, y, q] of B) dot(x + 5, y + 14, q * 1.12, belly, 0.8); for (const [x, y, q] of B) for (let j = 0; j < 3; j++) dot(x + r.r(-0.3, 0.2) * q, y - r.r(0, 0.25) * q, q * r.r(0.75, 0.95), glow, 0.55); for (const [x, y, q] of B) for (let j = 0; j < 4; j++) dot(x + r.r(-0.6, 0.3) * q, y - r.r(0.2, 0.65) * q, q * r.r(0.3, 0.5), '255,255,252', 0.75);
+    g.globalCompositeOperation = 'destination-out'; g.fillStyle = lin(g, 0, 236, 0, 316, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,1)']]); g.fillRect(0, 236, 720, 90);
+  });
 }
-/** finish a sprite: a little light from the upper left, then ink wash */
-export function light(c, { hi = 0.22, lo = 0.3, warm = '255,250,232', cool = '44,52,70', ...ink } = {}) {
-  const g = c.getContext('2d'), w = c.width, h = c.height; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop';
-  g.fillStyle = lin(g, w * 0.2, 0, w * 0.75, h, [[0, `rgba(${warm},${hi})`], [0.45, `rgba(${warm},0)`], [0.5, `rgba(${cool},0)`], [1, `rgba(${cool},${lo})`]]); g.fillRect(0, 0, w, h); g.restore();
-  return inkify(c, ink);
+/** ends of a prop melt into the ground instead of being cut off flat */
+export function rootIn(c, k) { if (!k) return c; const g = c.getContext('2d'), h = c.height; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-out'; g.fillStyle = lin(g, 0, h * (1 - k), 0, h, [[0, 'rgba(0,0,0,0)'], [0.75, 'rgba(0,0,0,.75)'], [1, 'rgba(0,0,0,1)']]); g.fillRect(0, h * (1 - k), c.width, h * k + 1); g.restore(); return c; }
+/** volume for a finished sprite: light from upper left, dark lower right, rim light, grain. */
+export function light(c, { hi = 0.3, lo = 0.34, rim = 0.35, warm = '255,250,225', cool = '30,30,80', gr = 0.4, foot = 0 } = {}) {
+  const g = c.getContext('2d'), w = c.width, h = c.height;
+  const sil = mk(w, h), s = sil.getContext('2d'); s.drawImage(c, 0, 0); s.globalCompositeOperation = 'source-in'; s.fillStyle = `rgb(${warm})`; s.fillRect(0, 0, w, h);
+  const o = Math.max(1, Math.min(w, h) * 0.018); s.globalCompositeOperation = 'destination-out'; s.drawImage(c, o, o * 1.4);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = lin(g, w * 0.2, 0, w * 0.75, h, [[0, `rgba(${warm},${hi})`], [0.45, `rgba(${warm},0)`], [0.55, `rgba(${cool},0)`], [1, `rgba(${cool},${lo})`]]); g.fillRect(0, 0, w, h);
+  g.globalAlpha = rim; g.drawImage(sil, 0, 0); g.globalAlpha = gr; g.fillStyle = g.createPattern(grain(), 'repeat'); g.fillRect(0, 0, w, h); g.restore();
+  return rootIn(c, foot);
 }
 /** sprite: paint in a w*h box whose foot (bottom centre) is the anchor. u = world height */
 export function sprite(w, h, paint) { const c = mk(w, h), g = c.getContext('2d'); paint(g, w, h); return c; }

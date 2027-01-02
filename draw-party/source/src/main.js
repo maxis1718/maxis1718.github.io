@@ -16,6 +16,7 @@ const seed = () => (Math.random() * 2 ** 32) >>> 0;
 
 // ---------- sound ----------
 let audio; try { audio = createAudio(); } catch (e) { audio = { unlock() {}, sfx() {}, bgm() {}, setMuted() {}, muted: false }; }
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} // newer iOS: sound also with the ring switch on silent
 audio.setMuted(store.get('muted') === '1');
 const sfx = (n, o) => { try { audio.sfx(n, o); } catch (e) {} };
 const bgm = (n) => { try { audio.bgm(n); } catch (e) {} };
